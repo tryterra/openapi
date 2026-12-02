@@ -1,7 +1,7 @@
 openapi: 3.2.0
 info:
   title: Terra Admin API
-  version: 2026.11.30
+  version: 2026.12.02
   license:
     name: Apache-2.0
     url: https://github.com/tryterra/openapi/blob/master/LICENSE
@@ -10000,6 +10000,22 @@ components:
           description: Supplied operation keys confirmed to belong to this customer's canceled or incomplete_expired subscriptions, including earlier cancellations whose response was lost. Active subscriptions and pending updates are excluded.
           items:
             type: string
+        add_ons_not_started:
+          type: array
+          description: Predictions models from a multi-product purchase that the billing provider refused for good after the base was paid. The purchase stands; offer these through their own paywall.
+          items:
+            type: string
+            enum:
+              - predictions_sleep_window
+              - predictions_cycle
+        add_ons_pending:
+          type: array
+          description: Predictions models from a multi-product purchase not started yet after the base was paid, because the billing provider was unavailable or its answer was unknown. Support starts them; do not offer them again.
+          items:
+            type: string
+            enum:
+              - predictions_sleep_window
+              - predictions_cycle
       required:
         - state
     BatchCreateDestinationsRequest:
@@ -13117,7 +13133,7 @@ components:
             - streaming
             - models
             - planned_workouts
-          description: The plan or add-on selected by the admin API's server-owned Stripe price catalogue.
+          description: The plan or add-on selected by the admin API's server-owned Stripe price catalogue. Send `scope` or `products`, not both.
         schedule:
           type: string
           enum:
@@ -13135,8 +13151,21 @@ components:
           enum:
             - second_month_free_2026
           description: 'A time-limited offer the customer was shown. `second_month_free_2026` makes month 2 of a new monthly plan''s flat fee free when the subscription starts before the offer closes after 4 Dec 2026 (UTC) on a monthly self-serve plan, with no promotion code, for a new customer: one with no earlier subscription other than an abandoned checkout. Only the base plan fee is free; add-ons and usage are billed at normal rates. A request that does not qualify subscribes at the normal price; an unknown offer is rejected.'
-      required:
-        - scope
+        products:
+          type: array
+          description: Several products bought in one checkout, in place of `scope`; a list of one product is the same purchase as that `scope`. Products are listed as peers, in any order, each once; the server decides how they are billed. The plan (`event_monthly`, `event_annual_base`, `growth` or `startup`, at most one) is the base; with no plan in the list and none held, Streaming is the base, as when it is bought alone. Lab reports and the Predictions models need that base in the list. Streaming and Lab reports join the base's subscription and are charged on its first invoice. Predictions models start on a separate subscription with a 14-day trial once that invoice is paid; if one cannot start, the purchase still succeeds and the response lists it in `add_ons_not_started` (refused for good) or `add_ons_pending` (support starts it). A customer that already has a plan buys products one `scope` at a time. A promotion code discounts the base only. A list that cannot be sold together is rejected before anything is charged, and any list of more than one product is rejected while multi-product checkout is disabled on the deployment.
+          items:
+            type: string
+            enum:
+              - startup
+              - event_monthly
+              - event_annual_base
+              - growth
+              - streaming
+              - lab_reports
+              - predictions_sleep_window
+              - predictions_cycle
+          maxItems: 7
     SubscriptionSummary:
       type: object
       properties:
