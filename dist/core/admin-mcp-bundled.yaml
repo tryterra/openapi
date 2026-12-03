@@ -1,7 +1,7 @@
 openapi: 3.2.0
 info:
   title: Terra Admin API
-  version: 2026.12.02
+  version: 2026.12.03
   license:
     name: Apache-2.0
     url: https://github.com/tryterra/openapi/blob/master/LICENSE
@@ -6073,8 +6073,8 @@ paths:
         any missing days of their history, up to now.
 
 
-        - The history is generated in the request and stored before the response, so Health Context and
-        model runs can read it immediately.
+        - The history is generated in the request and stored before the response, so Context and model
+        runs can read it immediately.
 
         - Every environment''s sample users share the same history, seeded by date, so the same day is
         the same data everywhere.
