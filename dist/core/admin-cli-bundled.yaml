@@ -1,7 +1,7 @@
 openapi: 3.2.0
 info:
   title: Terra Admin API
-  version: 2026.12.03
+  version: 2026.12.03.1
   license:
     name: Apache-2.0
     url: https://github.com/tryterra/openapi/blob/master/LICENSE
@@ -10329,7 +10329,7 @@ components:
             type: string
         add_ons_not_started:
           type: array
-          description: Predictions models from a multi-product purchase that the billing provider refused for good after the base was paid. The purchase stands; offer these through their own paywall.
+          description: Trial add-ons from a multi-product purchase that the billing provider refused for good after the base was paid. The purchase stands; offer these through their own paywall. No product is sold as a trial add-on today, so a new purchase never returns this.
           items:
             type: string
             enum:
@@ -10337,7 +10337,7 @@ components:
               - predictions_cycle
         add_ons_pending:
           type: array
-          description: Predictions models from a multi-product purchase not started yet after the base was paid, because the billing provider was unavailable or its answer was unknown. Support starts them; do not offer them again.
+          description: Trial add-ons from a multi-product purchase not started yet after the base was paid, because the billing provider was unavailable or its answer was unknown. Support starts them; do not offer them again. No product is sold as a trial add-on today, so a new purchase never returns this.
           items:
             type: string
             enum:
@@ -14392,7 +14392,7 @@ components:
           x-terra-help: Offer the customer was shown, such as second_month_free_2026. If it does not apply, the normal price is charged.
         products:
           type: array
-          description: Several products bought in one checkout, in place of `scope`; a list of one product is the same purchase as that `scope`. Products are listed as peers, in any order, each once; the server decides how they are billed. The plan (`event_monthly`, `event_annual_base`, `growth` or `startup`, at most one) is the base; with no plan in the list and none held, Streaming is the base, as when it is bought alone. Lab reports and the Predictions models need that base in the list. Streaming and Lab reports join the base's subscription and are charged on its first invoice. Predictions models start on a separate subscription with a 14-day trial once that invoice is paid; if one cannot start, the purchase still succeeds and the response lists it in `add_ons_not_started` (refused for good) or `add_ons_pending` (support starts it). A customer that already has a plan buys products one `scope` at a time. A promotion code discounts the base only. A list that cannot be sold together is rejected before anything is charged, and any list of more than one product is rejected while multi-product checkout is disabled on the deployment.
+          description: Several products bought in one checkout, in place of `scope`; a list of one product is the same purchase as that `scope`. Products are listed as peers, in any order, each once; the server decides how they are billed. The plan (`event_monthly`, `event_annual_base`, `growth` or `startup`, at most one) is the base; with no plan in the list and none held, Streaming is the base, as when it is bought alone. Lab reports and the Predictions models need that base in the list. Streaming, Lab reports and the Predictions models join the base's subscription and are charged at full price on its first invoice; none starts on a trial. A customer that already has a plan buys products one `scope` at a time. A promotion code discounts the base only. A list that cannot be sold together is rejected before anything is charged, and any list of more than one product is rejected while multi-product checkout is disabled on the deployment.
           items:
             type: string
             enum:
