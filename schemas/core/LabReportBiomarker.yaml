@@ -8,6 +8,7 @@ properties:
     description: Canonical biomarker slug, or null when unmatched — the sole no-match signal. Do not key off loinc_code, which can be null on a match.
   display_name:
     type: string
+    description: Display name for the result. On a matched result it is the one name for `key`, the same on every result with that key. When `key` is null it is the result's printed name in English. Group and store by `key`, not by this name.
   loinc_code:
     type: string
     description: "LOINC code; omitted when the matched biomarker has no LOINC mapping. On a site-scoped (DXA) result the code identifies the (measure, site) pair rather than the measure alone, because LOINC's DXA terms are pre-coordinated — the site is baked into the term. Read it off each result; do not cache it against biomarker.key. Coverage is partial on scans: per-site body-fat percentage and the mass/lean/BMC measures have no LOINC term and omit the field."
