@@ -25,7 +25,7 @@ info:
     - Terra's edge refuses credentials in the platform Problem format (`application/problem+json`, schema `Refusal`), in every version: 401 with code `unauthorized`, 403 with `scope_missing` or `audience_restricted`, and 503 with `authorization_unavailable`. Branch on `code`.
     - Vantage itself still answers in `application/json` (schema `ProblemDetail`) while the edge cannot check credentials, when your account's pinned version cannot be read, and for a scope an operation needs beyond the one its HTTP method implies, so choose the schema by `Content-Type`.
   title: Terra Vantage API
-  version: 2026.11.30
+  version: 2026.12.03
 servers:
   - url: https://vantage.tryterra.co
 tags:
@@ -2906,6 +2906,10 @@ components:
           type: string
           description: 'Required, in E.164 format: a leading "+", the country calling code, then the national number (e.g. "+447911123456"). A bare national number or a separate country_code is rejected.'
           example: '+447911123456'
+        address:
+          description: Where the test-taker lives. Optional. On a GO_TO_LAB order it is passed to the lab network as the test-taker's address; without it, requested_lab_address is passed instead. A requested_lab must be in the same state as this address. Not stored or returned.
+          allOf:
+            - $ref: '#/components/schemas/AddressDTO'
       required:
         - date_of_birth
         - email
