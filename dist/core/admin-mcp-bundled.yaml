@@ -1,7 +1,7 @@
 openapi: 3.2.0
 info:
   title: Terra Admin API
-  version: 2026.12.03.1
+  version: 2026.12.03.2
   license:
     name: Apache-2.0
     url: https://github.com/tryterra/openapi/blob/master/LICENSE
@@ -18147,6 +18147,12 @@ components:
         user_id:
           type: string
           description: The user's id, the same one data reads and webhooks carry.
+        name:
+          type:
+          - string
+          - 'null'
+          description: The name a tester gave the test user on the test login page, e.g. anna-runner;
+            null for a user created here.
         reference_id:
           type:
           - string
@@ -18186,6 +18192,7 @@ components:
           - type: 'null'
       required:
       - user_id
+      - name
       - reference_id
       - description
       - persona
