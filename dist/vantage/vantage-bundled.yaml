@@ -25,7 +25,7 @@ info:
     - Terra's edge refuses credentials in the platform Problem format (`application/problem+json`, schema `Refusal`), in every version: 401 with code `unauthorized`, 403 with `scope_missing` or `audience_restricted`, and 503 with `authorization_unavailable`. Branch on `code`.
     - Vantage itself still answers in `application/json` (schema `ProblemDetail`) while the edge cannot check credentials, when your account's pinned version cannot be read, and for a scope an operation needs beyond the one its HTTP method implies, so choose the schema by `Content-Type`.
   title: Terra Vantage API
-  version: 2026.12.03
+  version: 2026.12.04
 servers:
   - url: https://vantage.tryterra.co
 tags:
@@ -1735,15 +1735,16 @@ paths:
   /api/v1/results/{orderItemID}/acknowledge:
     post:
       operationId: acknowledgeResults
-      summary: Acknowledge results receipt
+      summary: Acknowledge the test taker's action to view results
       tags:
         - results
       description: |-
-        Records that the test taker confirmed, in your app, that they received their result.
+        Records the test taker's affirmative action, in your app, to view their results.
 
-        - Every result needs it, and it is never automatic: call it only from the test taker's own action, such as a button or checkbox after your app shows the result.
-        - It is a legal requirement. Results left unacknowledged can get your Vantage access suspended, enforced within 1 to 5 business days.
-        - An escalated result carries an `acknowledgment_due_by` deadline; if it is missed, the lab may contact the patient.
+        - Every result set must be acknowledged before the test taker can see it. Keep results hidden, show a button or checkbox, call this endpoint when the test taker confirms, then display the results promptly after a successful response.
+        - You may fetch and store results before acknowledgement, provided they are not visible to the test taker. Never acknowledge automatically on webhook receipt, retrieval, or import.
+        - A successful repeat call returns the same 200 response, `{"status":"acknowledged"}`, and preserves the first acknowledgement timestamp.
+        - Escalated results on UK tests can carry an `acknowledgment_due_by` deadline. Clinicians may contact the test taker if results remain unacknowledged, and may contact them about critical results regardless of acknowledgement.
       parameters:
         - $ref: '#/components/parameters/ApiVersion'
         - name: orderItemID
@@ -3476,7 +3477,7 @@ components:
           example: '1'
         test_taker_ids:
           type: array
-          description: Test takers registered on this item (present once a kit is activated).
+          description: Test takers registered on this item. For GO_TO_LAB orders, assigned at order creation; kit activation is not required.
           items:
             type: string
           example:
