@@ -25,7 +25,7 @@ info:
     - Terra's edge refuses credentials in the platform Problem format (`application/problem+json`, schema `Refusal`), in every version: 401 with code `unauthorized`, 403 with `scope_missing` or `audience_restricted`, and 503 with `authorization_unavailable`. Branch on `code`.
     - Vantage itself still answers in `application/json` (schema `ProblemDetail`) while the edge cannot check credentials, when your account's pinned version cannot be read, and for a scope an operation needs beyond the one its HTTP method implies, so choose the schema by `Content-Type`.
   title: Terra Vantage API
-  version: 2026.12.04
+  version: 2026.12.07
 servers:
   - url: https://vantage.tryterra.co
 tags:
@@ -2473,6 +2473,28 @@ webhooks:
       responses:
         '200':
           description: Return any 2xx quickly to acknowledge receipt.
+  order_item.collection_ready:
+    post:
+      operationId: webhookOrderItemCollectionReady
+      tags:
+        - webhooks
+      security: []
+      summary: Order item ready for collection
+      description: |-
+        Sent when physician approval is complete and a Quest go-to-lab order item is ready for the patient to attend. This does not book an appointment or provide a requisition PDF.
+
+        Delivery requires explicit enablement by Terra for your customer account. Existing clients do not receive this event by default. The enablement applies to every environment belonging to the customer and is checked again for retries and resends.
+
+        `data.ready_at` is the recorded readiness time and stays unchanged on retries and resends. Signing, `X-Terra-Trace-Id`, `X-Terra-Version`, `X-Terra-Ordering-Timestamp`, at-least-once delivery and retries are the same as for `order.status_changed`; see its description. Deduplicate deliveries on `event_id`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrderItemCollectionReadyEvent'
+      responses:
+        '200':
+          description: Return any 2xx quickly to acknowledge receipt.
   order_item.results_status_change:
     post:
       operationId: webhookOrderItemResultsStatusChange
@@ -3792,6 +3814,50 @@ components:
               type: string
               description: Sandbox payloads only — the supplier-side kit ID.
               example: '249602021676720128'
+    OrderItemCollectionReadyEvent:
+      type: object
+      required:
+        - event_type
+        - event_id
+        - timestamp
+        - data
+      properties:
+        event_type:
+          type: string
+          const: order_item.collection_ready
+        event_id:
+          type: string
+          description: Unique per event; deduplicate on this. Equals the X-Terra-Trace-Id header.
+          example: '249958796259139584'
+        timestamp:
+          type: integer
+          description: Unix seconds when the delivery body was built.
+        test:
+          type: boolean
+          const: true
+          description: Present only on a synthetic test event.
+        data:
+          type: object
+          required:
+            - order_id
+            - order_item_id
+            - variant_id
+            - ready_at
+          properties:
+            order_id:
+              type: string
+              example: '333410942627700736'
+            order_item_id:
+              type: string
+              example: '333410942627700737'
+            variant_id:
+              type: string
+              example: '100011'
+            ready_at:
+              type: string
+              format: date-time
+              description: When readiness was first recorded; stable across retries and resends.
+              example: '2026-12-07T09:00:00Z'
     OrderItemResultsStatusChangedEvent:
       type: object
       required:
@@ -4847,7 +4913,7 @@ components:
           example: '333410942627700737'
         event_type:
           type: string
-          description: Same vocabulary as the webhook event_type field (currently order.status_changed, order_item.status_changed and order_item.results_status_change). Open set - new event types may appear; treat unknown values as deliveries of a newer event family.
+          description: Same vocabulary as the webhook event_type field (currently order.status_changed, order_item.status_changed and order_item.results_status_change, and the explicitly enabled order_item.collection_ready). Open set - new event types may appear; treat unknown values as deliveries of a newer event family.
           example: order_item.results_status_change
         order_id:
           type: string
