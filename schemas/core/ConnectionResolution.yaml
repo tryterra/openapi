@@ -1,0 +1,21 @@
+$schema: https://json-schema.org/draft/2020-12/schema
+type: object
+properties:
+  code:
+    type: string
+    examples:
+      - credentials_invalid
+    description: The code of the last connection_error sent.
+  since:
+    type: string
+    format: date-time
+    description: When the provider began refusing the connection.
+  resolved_at:
+    type: string
+    format: date-time
+    description: When the last refused data type was returned again.
+required:
+  - code
+  - since
+  - resolved_at
+description: The connection_error a connection_restored event resolves.

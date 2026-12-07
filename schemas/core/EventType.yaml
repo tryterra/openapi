@@ -6,6 +6,7 @@ enum:
   - user_reauth
   - access_revoked
   - connection_error
+  - connection_restored
   - google_no_datasource
   - processing
   - large_request_sending

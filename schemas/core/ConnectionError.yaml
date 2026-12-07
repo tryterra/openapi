@@ -1,0 +1,55 @@
+$schema: https://json-schema.org/draft/2020-12/schema
+type: object
+properties:
+  type:
+    type: string
+    examples:
+      - https://docs.tryterra.co/errors/provider-account-not-set-up
+    description: A link to the documentation page for this code, which is also its RFC 9457 problem type.
+  title:
+    type: string
+    examples:
+      - Provider account not set up
+    description: A short summary of the code.
+  detail:
+    type: string
+    description: An explanation of this refusal for you, the developer. Not stable; branch on code.
+  code:
+    type: string
+    examples:
+      - provider_account_not_set_up
+    description: "Why the provider refused the connection. An open set: handle a code you do not recognise by its action. provider_account_not_set_up: the user has not finished setting up their account with the provider. provider_plan_required: the user's plan with the provider does not include this data. credentials_invalid: the provider no longer accepts the connection's credentials. missing_permissions: the user did not grant a permission this data needs. unknown: the provider refused without saying why."
+  action:
+    type: string
+    examples:
+      - fix_at_provider
+    description: "What fixes the refusal. An open set. reconnect: send the user through your auth flow again. fix_at_provider: the user has to change something with the provider, at action_url when present; reconnecting does not help. none: nothing to do."
+  user_message:
+    type: string
+    description: A message you can show the user as it is.
+  action_url:
+    type: string
+    description: Where the user fixes the refusal, when Terra knows.
+  provider_code:
+    type: string
+    examples:
+      - ACCOUNT_NOT_LINKED
+    description: The provider's own reason for the refusal, when it gave one.
+  data_types:
+    type: array
+    items:
+      type: string
+    description: The data types the provider is refusing.
+  since:
+    type: string
+    format: date-time
+    description: When the provider began refusing the connection.
+required:
+  - type
+  - title
+  - detail
+  - code
+  - action
+  - user_message
+  - data_types
+description: Why a provider refused a user's connection, following RFC 9457. Sent on the connection_error event and as the body of a 424 from the data endpoints.

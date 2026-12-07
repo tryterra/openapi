@@ -1,0 +1,28 @@
+$schema: https://json-schema.org/draft/2020-12/schema
+type: object
+properties:
+  type:
+    type: string
+    const: connection_restored
+  user:
+    $ref: TerraUser.yaml
+    description: User whose connection was restored
+  status:
+    type: string
+    const: success
+    description: Status of the event
+  message:
+    type: string
+    description: Information about the restored connection
+  resolved:
+    $ref: ConnectionResolution.yaml
+    description: The connection_error this event resolves.
+required:
+  - type
+  - user
+  - status
+  - message
+  - resolved
+allOf:
+  - $ref: WebhookEvent.yaml
+description: Connection restored event, sent when a connection that was sent a connection_error returns every data type it refused

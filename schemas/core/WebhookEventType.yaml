@@ -6,6 +6,7 @@ oneOf:
   - $ref: UserReauthEvent.yaml
   - $ref: AccessRevokedEvent.yaml
   - $ref: ConnectionErrorEvent.yaml
+  - $ref: ConnectionRestoredEvent.yaml
   - $ref: PermissionChangeEvent.yaml
   - $ref: LargeRequestProcessingEvent.yaml
   - $ref: LargeRequestSendingEvent.yaml

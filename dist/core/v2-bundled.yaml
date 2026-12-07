@@ -5,7 +5,7 @@ info:
 
     **Lab reports versioning.** The report endpoints (`/reports`, and the deprecated `/lab-reports`) are versioned by date. Send `X-Terra-Version: <date>` to choose the version a request is served in: the newest version on or before that date. Without the header a request gets the environment's pinned version. An environment without a pin is pinned to the latest version on its first request; change the pin through the admin API (`PUT /api/v3/admin/environments/{dev_id}/lab-reports/api-version`). Every authenticated response carries `X-Terra-Version` stating the version it was served in, and every `lab_report` webhook delivery carries the environment's version. A malformed or future date returns 400 with code `invalid_api_version`. Versions are `2026-10-21` (latest: the report list is paginated) and `2026-03-24` (the list returns up to 500 reports in `sessions`). This document describes the latest version.
   title: Terra API
-  version: 2026.12.03
+  version: 2026.12.07
   license:
     name: Apache-2.0
     url: https://github.com/tryterra/openapi/blob/master/LICENSE
@@ -426,6 +426,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '424':
+          $ref: '#/components/responses/ProviderRequestFailed'
         '503':
           $ref: '#/components/responses/AuthorizationUnavailable'
   /athlete:
@@ -468,6 +470,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '424':
+          $ref: '#/components/responses/ProviderRequestFailed'
         '503':
           $ref: '#/components/responses/AuthorizationUnavailable'
   /body:
@@ -548,6 +552,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '424':
+          $ref: '#/components/responses/ProviderRequestFailed'
         '503':
           $ref: '#/components/responses/AuthorizationUnavailable'
   /daily:
@@ -628,6 +634,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '424':
+          $ref: '#/components/responses/ProviderRequestFailed'
         '503':
           $ref: '#/components/responses/AuthorizationUnavailable'
   /menstruation:
@@ -708,6 +716,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '424':
+          $ref: '#/components/responses/ProviderRequestFailed'
         '503':
           $ref: '#/components/responses/AuthorizationUnavailable'
   /nutrition:
@@ -788,6 +798,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '424':
+          $ref: '#/components/responses/ProviderRequestFailed'
         '503':
           $ref: '#/components/responses/AuthorizationUnavailable'
   /sleep:
@@ -868,6 +880,8 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+        '424':
+          $ref: '#/components/responses/ProviderRequestFailed'
         '503':
           $ref: '#/components/responses/AuthorizationUnavailable'
   /clinicalRecord:
@@ -2577,9 +2591,12 @@ webhooks:
   connection_error:
     post:
       description: |-
-        Fires when a provider answers Terra with HTTP 401, 403 or 412, meaning the stored credentials are no longer valid.
+        Fires when a provider refuses Terra access to a user's data, meaning the user, or their account with the provider, has to act before data flows again.
 
-        - Unlike `access_revoked`, Terra cannot tell whether the user revoked access deliberately or the failure is transient, so prompt the user to reconnect before removing their data.
+        - `error` says why and what fixes it: branch on `error.action`, and handle an `error.code` you do not recognise by its `action`. `reconnect` asks you to send the user through your auth flow again; `fix_at_provider` asks the user to change something with the provider, at `error.action_url` when present.
+        - Sent on the first refusal, again at once if the reason changes, and otherwise at most once a day while the provider keeps refusing.
+        - `connection_restored` follows once every refused data type is returned again.
+        - Unlike `access_revoked`, Terra cannot tell whether the user revoked access deliberately or the failure is transient, so prompt the user to fix the connection before removing their data.
       summary: Connection error event
       operationId: Webhooks_ConnectionError
       tags:
@@ -2592,17 +2609,67 @@ webhooks:
             example:
               type: connection_error
               status: warning
-              message: 'Connection degraded: the provider rejected Terra''s access token; the user may need to reauthenticate'
+              message: insufficient permissions for data type, consider re-authenticating with the provider!
               user:
                 user_id: 40f7b0e1-89e2-43ac-a5b8-1e29c8d47cad
-                provider: GARMIN
+                provider: GOOGLE_HEALTH
                 last_webhook_update: '2026-07-01T09:12:33.891000+00:00'
                 scopes: ACTIVITY_EXPORT,HEALTH_EXPORT
                 reference_id: your-user-123
                 active: true
+              error:
+                type: https://docs.tryterra.co/errors/provider-account-not-set-up
+                title: Provider account not set up
+                detail: Google Health refused the request for daily data because the user has not finished setting up their Google Health account.
+                code: provider_account_not_set_up
+                action: fix_at_provider
+                user_message: Finish setting up your Google Health account to share your daily data.
+                action_url: https://fitbit.google.com/auth/signup
+                provider_code: ACCOUNT_NOT_LINKED
+                data_types:
+                  - daily
+                since: '2026-11-01T09:00:00Z'
       responses:
         '200':
           description: Successful connection error response
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '503':
+          $ref: '#/components/responses/AuthorizationUnavailable'
+  connection_restored:
+    post:
+      description: |-
+        Fires when a user's connection that was sent a `connection_error` returns every data type the provider had refused.
+
+        - `resolved` names the last `connection_error` sent and when the refusals began; clear any prompt you showed the user.
+        - Sent once per `connection_error` episode. A connection that fails again afterwards is sent a new `connection_error`.
+      summary: Connection restored event
+      operationId: Webhooks_ConnectionRestored
+      tags:
+        - Webhooks
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConnectionRestoredEvent'
+            example:
+              type: connection_restored
+              status: success
+              message: Connection has been restored
+              user:
+                user_id: 40f7b0e1-89e2-43ac-a5b8-1e29c8d47cad
+                provider: GOOGLE_HEALTH
+                last_webhook_update: '2026-07-01T09:12:33.891000+00:00'
+                scopes: ACTIVITY_EXPORT,HEALTH_EXPORT
+                reference_id: your-user-123
+                active: true
+              resolved:
+                code: provider_account_not_set_up
+                since: '2026-11-01T09:00:00Z'
+                resolved_at: '2026-11-02T14:30:00Z'
+      responses:
+        '200':
+          description: Successful connection restored response
         '403':
           $ref: '#/components/responses/Forbidden'
         '503':
@@ -2681,7 +2748,7 @@ webhooks:
       description: |-
         Fires in place of a data event's body when delivery is set to ping, with a pre-signed `url` to the data instead of the data itself.
 
-        - On a webhook destination whose `delivery` is `ping`, every data event arrives this way; user lifecycle events, `connection_error` and the large-request events still arrive in full.
+        - On a webhook destination whose `delivery` is `ping`, every data event arrives this way; user lifecycle events, `connection_error`, `connection_restored` and the large-request events still arrive in full.
         - SQS and Kafka destinations always receive this shape.
         - Download the JSON from `url` within `expires_in` seconds and process it exactly as the equivalent data event.
       summary: S3 payload event
@@ -3412,6 +3479,29 @@ components:
             instance: /activity
             detail: Authorization is temporarily unavailable.
             code: authorization_unavailable
+    ProviderRequestFailed:
+      description: 'The provider could not be read. When the provider refused the user''s connection, the body is the connection''s error object, the one the `connection_error` event carries: act on `action`, and handle a `code` you do not recognise by its `action`. A rate limit or a provider outage answers a plain problem; retry later. Either way `errors` carries a short reason.'
+      content:
+        application/problem+json:
+          schema:
+            anyOf:
+              - $ref: '#/components/schemas/ConnectionErrorProblem'
+              - $ref: '#/components/schemas/ProviderRequestFailedProblem'
+          example:
+            type: https://docs.tryterra.co/errors/provider-account-not-set-up
+            title: Provider account not set up
+            instance: /api/v2/daily?user_id=d4aba475-f714-4663-88fe-28f18b8599b0&start_date=2026-11-01&to_webhook=false
+            detail: Google Health refused the request for daily data because the user has not finished setting up their Google Health account.
+            code: provider_account_not_set_up
+            action: fix_at_provider
+            user_message: Finish setting up your Google Health account to share your daily data.
+            action_url: https://fitbit.google.com/auth/signup
+            provider_code: ACCOUNT_NOT_LINKED
+            data_types:
+              - daily
+            since: '2026-11-01T09:00:00Z'
+            errors:
+              - request failed due to a provider permission issue
     WidgetSessionCreated:
       description: The widget session was created.
       content:
@@ -3987,6 +4077,87 @@ components:
         - type
         - title
         - instance
+    ConnectionError:
+      $schema: https://json-schema.org/draft/2020-12/schema
+      type: object
+      properties:
+        type:
+          type: string
+          examples:
+            - https://docs.tryterra.co/errors/provider-account-not-set-up
+          description: A link to the documentation page for this code, which is also its RFC 9457 problem type.
+        title:
+          type: string
+          examples:
+            - Provider account not set up
+          description: A short summary of the code.
+        detail:
+          type: string
+          description: An explanation of this refusal for you, the developer. Not stable; branch on code.
+        code:
+          type: string
+          examples:
+            - provider_account_not_set_up
+          description: 'Why the provider refused the connection. An open set: handle a code you do not recognise by its action. provider_account_not_set_up: the user has not finished setting up their account with the provider. provider_plan_required: the user''s plan with the provider does not include this data. credentials_invalid: the provider no longer accepts the connection''s credentials. missing_permissions: the user did not grant a permission this data needs. unknown: the provider refused without saying why.'
+        action:
+          type: string
+          examples:
+            - fix_at_provider
+          description: 'What fixes the refusal. An open set. reconnect: send the user through your auth flow again. fix_at_provider: the user has to change something with the provider, at action_url when present; reconnecting does not help. none: nothing to do.'
+        user_message:
+          type: string
+          description: A message you can show the user as it is.
+        action_url:
+          type: string
+          description: Where the user fixes the refusal, when Terra knows.
+        provider_code:
+          type: string
+          examples:
+            - ACCOUNT_NOT_LINKED
+          description: The provider's own reason for the refusal, when it gave one.
+        data_types:
+          type: array
+          items:
+            type: string
+          description: The data types the provider is refusing.
+        since:
+          type: string
+          format: date-time
+          description: When the provider began refusing the connection.
+      required:
+        - type
+        - title
+        - detail
+        - code
+        - action
+        - user_message
+        - data_types
+      description: Why a provider refused a user's connection, following RFC 9457. Sent on the connection_error event and as the body of a 424 from the data endpoints.
+    ConnectionErrorProblem:
+      description: A provider's refusal of the user's connection, as its error object.
+      allOf:
+        - $ref: '#/components/schemas/ConnectionError'
+        - type: object
+          properties:
+            instance:
+              type: string
+              description: The request path, including any query string, that produced this problem.
+            errors:
+              type: array
+              items:
+                type: string
+              description: A short reason, as on every other 424.
+    ProviderRequestFailedProblem:
+      description: A provider failure that is not a refusal of the connection, such as a rate limit or an outage.
+      allOf:
+        - $ref: '#/components/schemas/Problem'
+        - type: object
+          properties:
+            errors:
+              type: array
+              items:
+                type: string
+              description: A short reason.
     WidgetSessionParams:
       type: object
       properties:
@@ -4690,6 +4861,8 @@ components:
       $ref: '#/components/schemas/AccessRevokedEvent'
     ConnectionErrorWebhook:
       $ref: '#/components/schemas/ConnectionErrorEvent'
+    ConnectionRestoredWebhook:
+      $ref: '#/components/schemas/ConnectionRestoredEvent'
     LargeRequestSendingWebhook:
       $ref: '#/components/schemas/LargeRequestSendingEvent'
     LargeRequestProcessingResponse:
@@ -12727,6 +12900,9 @@ components:
         message:
           type: string
           description: Information about the connection issue
+        error:
+          $ref: '#/components/schemas/ConnectionError'
+          description: Why the provider refused the connection and what to do about it.
       required:
         - type
         - user
@@ -12735,6 +12911,57 @@ components:
       allOf:
         - $ref: '#/components/schemas/WebhookEvent'
       description: Connection error event
+    ConnectionResolution:
+      $schema: https://json-schema.org/draft/2020-12/schema
+      type: object
+      properties:
+        code:
+          type: string
+          examples:
+            - credentials_invalid
+          description: The code of the last connection_error sent.
+        since:
+          type: string
+          format: date-time
+          description: When the provider began refusing the connection.
+        resolved_at:
+          type: string
+          format: date-time
+          description: When the last refused data type was returned again.
+      required:
+        - code
+        - since
+        - resolved_at
+      description: The connection_error a connection_restored event resolves.
+    ConnectionRestoredEvent:
+      $schema: https://json-schema.org/draft/2020-12/schema
+      type: object
+      properties:
+        type:
+          type: string
+          const: connection_restored
+        user:
+          $ref: '#/components/schemas/TerraUser'
+          description: User whose connection was restored
+        status:
+          type: string
+          const: success
+          description: Status of the event
+        message:
+          type: string
+          description: Information about the restored connection
+        resolved:
+          $ref: '#/components/schemas/ConnectionResolution'
+          description: The connection_error this event resolves.
+      required:
+        - type
+        - user
+        - status
+        - message
+        - resolved
+      allOf:
+        - $ref: '#/components/schemas/WebhookEvent'
+      description: Connection restored event, sent when a connection that was sent a connection_error returns every data type it refused
     LargeRequestSendingEvent:
       $schema: https://json-schema.org/draft/2020-12/schema
       type: object
@@ -13521,6 +13748,7 @@ components:
         - $ref: '#/components/schemas/UserReauthEvent'
         - $ref: '#/components/schemas/AccessRevokedEvent'
         - $ref: '#/components/schemas/ConnectionErrorEvent'
+        - $ref: '#/components/schemas/ConnectionRestoredEvent'
         - $ref: '#/components/schemas/PermissionChangeEvent'
         - $ref: '#/components/schemas/LargeRequestProcessingEvent'
         - $ref: '#/components/schemas/LargeRequestSendingEvent'
