@@ -1,7 +1,7 @@
 openapi: 3.2.0
 info:
   title: Terra Admin API
-  version: 2026.12.03.2
+  version: 2026.12.07
   license:
     name: Apache-2.0
     url: https://github.com/tryterra/openapi/blob/master/LICENSE
@@ -11627,6 +11627,7 @@ components:
             enum:
             - predictions_sleep_window
             - predictions_cycle
+            - predictions_metabolic_age
         add_ons_pending:
           type: array
           description: Trial add-ons from a multi-product purchase not started yet after the base was
@@ -11638,6 +11639,7 @@ components:
             enum:
             - predictions_sleep_window
             - predictions_cycle
+            - predictions_metabolic_age
       required:
       - state
     BatchCreateDestinationsRequest:
@@ -15596,7 +15598,8 @@ components:
             - lab_reports
             - predictions_sleep_window
             - predictions_cycle
-          maxItems: 7
+            - predictions_metabolic_age
+          maxItems: 8
           x-terra-help: Products to buy in one checkout, as peers; the server picks the base. Send scope
             or products, not both.
     SubscriptionSummary:
