@@ -1,7 +1,7 @@
 openapi: 3.2.0
 info:
   title: Terra Admin API
-  version: 2026.12.08
+  version: 2026.12.08.1
   license:
     name: Apache-2.0
     url: https://github.com/tryterra/openapi/blob/master/LICENSE
@@ -15694,9 +15694,11 @@ components:
       properties:
         startup_onboarding:
           type: boolean
-          description: First event-plan onboarding. Only first customer creation sets the historical startup
-            credit alert threshold; an existing customer is unchanged.
-          x-terra-help: Mark the first event-plan onboarding; existing customers are unchanged.
+          description: First-plan onboarding with an event base plan or `vantage_starter`; the first paid
+            invoice marks the company onboarded. Only first customer creation for an event plan sets the
+            historical startup credit alert threshold; an existing customer is unchanged.
+          x-terra-help: Mark first-plan onboarding (event plan or vantage_starter); existing customers
+            are unchanged.
         scope:
           type: string
           enum:
@@ -15714,8 +15716,11 @@ components:
           - streaming
           - models
           - planned_workouts
+          - vantage_starter
           description: The plan or add-on selected by the admin API's server-owned Stripe price catalogue.
-            Send `scope` or `products`, not both.
+            Send `scope` or `products`, not both. `streaming` and `vantage_starter` need no base plan.
+            `vantage_starter` grants Vantage sandbox only (`vantage_sandbox`), never Vantage production
+            or the Unified API, and is always its own subscription.
           x-terra-help: Plan or add-on to subscribe to. Unknown plans are rejected by billing.
         schedule:
           type: string
