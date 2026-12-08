@@ -1,7 +1,7 @@
 openapi: 3.2.0
 info:
   title: Terra Admin API
-  version: 2026.12.08.1
+  version: 2026.12.08.2
   license:
     name: Apache-2.0
     url: https://github.com/tryterra/openapi/blob/master/LICENSE
@@ -10150,6 +10150,130 @@ paths:
           $ref: '#/components/responses/InternalError'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
+  /environments/{dev_id}/vantage/results/{order_item_id}/raw-data:
+    get:
+      operationId: listVantageResultRawFiles
+      x-terra-mcp-annotations:
+        openWorldHint: false
+      x-terra-help: List a DNA result's raw genome files and whether each is copied yet (vantage:read).
+      tags:
+      - vantage
+      summary: List a Vantage result's raw genome files
+      description: 'Lists the raw genome files of a whole-genome DNA result, as `GET /api/v1/results/{orderItemID}/raw-data`
+        does.
+
+
+        - Terra copies them into its own storage after the result is ready, which takes from minutes to
+        hours: each file is `copying`, then `ready`, or `failed` if Terra could not copy it.
+
+        - A DNA result without raw files yet lists none. Any other order item is a 404.'
+      security:
+      - adminToken:
+        - vantage:read
+      parameters:
+      - $ref: '#/components/parameters/DevId'
+      - name: order_item_id
+        x-terra-help: Order item ID from the results list.
+        in: path
+        required: true
+        schema:
+          type: string
+        description: The DNA order item whose raw files to read.
+      responses:
+        '200':
+          description: The result's raw files.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VantageRawFiles'
+              example:
+                data:
+                - file_id: '388900000000000001'
+                  format: cram
+                  file_name: 333410942627700737.cram
+                  size_bytes: 16257936077
+                  sha256: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+                  status: ready
+                has_more: false
+                next_cursor: null
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /environments/{dev_id}/vantage/results/{order_item_id}/raw-data/{file_id}:
+    get:
+      operationId: getVantageResultRawFileUrl
+      x-terra-mcp-annotations:
+        openWorldHint: false
+      x-terra-help: Get a short-lived download URL for one ready raw genome file (payloads:read).
+      tags:
+      - vantage
+      summary: Get a download URL for a Vantage raw genome file
+      description: 'Returns a download URL for one `ready` raw genome file, as `GET /api/v1/results/{orderItemID}/raw-data/{fileID}`
+        does.
+
+
+        - The URL expires at `expires_at`, at most 45 seconds after the request. Expiry is checked when
+        a download starts, so a download under way runs to completion.
+
+        - It is health data, so besides `payloads:read` it takes the result read''s access.
+
+        - A file that is not `ready` is a 409 `not_ready`.'
+      security:
+      - adminToken:
+        - payloads:read
+      parameters:
+      - $ref: '#/components/parameters/DevId'
+      - name: order_item_id
+        x-terra-help: Order item ID from the results list.
+        in: path
+        required: true
+        schema:
+          type: string
+        description: The DNA order item whose raw files to read.
+      - name: file_id
+        x-terra-help: File ID from the raw files list.
+        in: path
+        required: true
+        schema:
+          type: string
+        description: The raw file to download.
+      responses:
+        '200':
+          description: The download URL.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VantageRawFileUrl'
+              example:
+                download_url: https://storage.googleapis.com/bucket/raw/388900000000000001.cram?signature=abc123
+                expires_at: '2026-12-08T18:00:45Z'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
   /environments/{dev_id}/workouts/metadata:
     get:
       operationId: listWorkoutMetadata
@@ -17051,16 +17175,16 @@ components:
       properties:
         event_type:
           type: string
-          description: 'The webhook type to send: order.status_changed or order_item.results_status_change.
-            Required.'
-          x-terra-help: 'Webhook type: order.status_changed or order_item.results_status_change.'
+          description: 'The webhook type to send: order.status_changed, order_item.results_status_change
+            or order_item.raw_data_status_change. Required.'
+          x-terra-help: 'Webhook type: order.status_changed, order_item.results_status_change or order_item.raw_data_status_change.'
         status:
           type:
           - string
           - 'null'
-          description: The status the event announces, one that type of webhook carries, e.g. order.delivery_fulfilled
-            or results.results_ready. Omitted or null, order.delivery_fulfilled for an order event and
-            results.results_ready for a results event.
+          description: The status the event announces, one that type of webhook carries, e.g. order.delivery_fulfilled,
+            results.results_ready or ready. Omitted or null, order.delivery_fulfilled for an order event,
+            results.results_ready for a results event and ready for a raw-data event.
           x-terra-help: Status the event announces, e.g. results.results_ready. Defaults per event type.
       required:
       - event_type
@@ -17958,6 +18082,12 @@ components:
       - method_name: retrieve-payload
         operation: get
         path: /environments/{dev_id}/vantage/results/{order_item_id}/payload
+      - method_name: list-raw-files
+        operation: get
+        path: /environments/{dev_id}/vantage/results/{order_item_id}/raw-data
+      - method_name: retrieve-raw-file-url
+        operation: get
+        path: /environments/{dev_id}/vantage/results/{order_item_id}/raw-data/{file_id}
       x-terra-summary: Browse Vantage results and the files labs return
       x-terra-resource: vantage.results
     VantageResultDetail:
@@ -18074,6 +18204,75 @@ components:
       - lab_tracking_number
       - collection_visit
       - status_history
+    VantageRawFile:
+      type: object
+      description: One raw genome file of a DNA result, which Terra copies into its own storage once the
+        result is ready.
+      properties:
+        file_id:
+          type: string
+        format:
+          type: string
+          description: vcf, cram or crai (the CRAM's index).
+        file_name:
+          type: string
+          description: The name the file downloads as.
+        size_bytes:
+          type:
+          - integer
+          - 'null'
+          description: The file's size in bytes. null until it is ready.
+        sha256:
+          type:
+          - string
+          - 'null'
+          description: Hex SHA-256 of the file. null until it is ready.
+        status:
+          type: string
+          enum:
+          - copying
+          - ready
+          - failed
+          description: copying until Terra has its copy; failed when it could not copy the file.
+      required:
+      - file_id
+      - format
+      - file_name
+      - size_bytes
+      - sha256
+      - status
+    VantageRawFiles:
+      type: object
+      description: A DNA result's raw genome files, all on one page.
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/VantageRawFile'
+        has_more:
+          type: boolean
+          description: 'Always false: every file is on one page.'
+        next_cursor:
+          type:
+          - string
+          - 'null'
+      required:
+      - data
+      - has_more
+      - next_cursor
+    VantageRawFileUrl:
+      type: object
+      description: A download URL for one raw genome file, valid only briefly.
+      properties:
+        download_url:
+          type: string
+        expires_at:
+          type: string
+          format: date-time
+          description: When the URL stops starting new downloads.
+      required:
+      - download_url
+      - expires_at
     VantageResultStatus:
       type: string
       enum:

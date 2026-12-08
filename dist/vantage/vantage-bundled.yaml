@@ -25,7 +25,7 @@ info:
     - Terra's edge refuses credentials in the platform Problem format (`application/problem+json`, schema `Refusal`), in every version: 401 with code `unauthorized`, 403 with `scope_missing` or `audience_restricted`, and 503 with `authorization_unavailable`. Branch on `code`.
     - Vantage itself still answers in `application/json` (schema `ProblemDetail`) while the edge cannot check credentials, when your account's pinned version cannot be read, and for a scope an operation needs beyond the one its HTTP method implies, so choose the schema by `Content-Type`.
   title: Terra Vantage API
-  version: 2026.12.07
+  version: 2026.12.08
 servers:
   - url: https://vantage.tryterra.co
 tags:
@@ -1732,6 +1732,264 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Refusal'
+  /api/v1/results/{orderItemID}/raw-data:
+    get:
+      operationId: listResultRawFiles
+      summary: List a DNA result's raw genome files
+      tags:
+        - results
+      description: |-
+        Lists the raw genome files of a whole-genome DNA result. Terra copies them into its own storage after the result is ready, which takes from minutes to hours, so each file is `copying` before it is `ready`. `failed` means Terra could not copy the file; Terra is alerted and support can retry it.
+
+        - `order_item.raw_data_status_change` is sent once every listed file is `ready` or `failed`.
+        - Formats the DNA result's `raw_data` marks `on_request` are not listed; ask support for them.
+        - A DNA result without raw files yet lists none. Any other order item returns 404.
+        - Download a file with `GET /api/v1/results/{orderItemID}/raw-data/{fileID}`. As with results, you may fetch and store the files before acknowledgement, provided they are not visible to the test taker.
+      parameters:
+        - $ref: '#/components/parameters/ApiVersion'
+        - name: orderItemID
+          in: path
+          description: The order item's `order_item_id`.
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+        - name: test_taker_id
+          in: query
+          description: The order item's `test_taker_id`. Another test taker's id returns 400.
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      x-required-token-scope: vantage:read
+      security:
+        - BasicAuth: []
+        - DataBearer: []
+          DevIDHeader: []
+      responses:
+        '200':
+          headers:
+            X-Terra-Version:
+              $ref: '#/components/headers/ApiVersion'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          description: The order item's raw files, on one page.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListRawFilesResponse'
+        '400':
+          headers:
+            X-Terra-Version:
+              $ref: '#/components/headers/ApiVersion'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          description: Invalid or missing order item ID. An unsupported `X-Terra-Version` also returns 400 with code `invalid_api_version`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '401':
+          headers:
+            X-Terra-Version:
+              $ref: '#/components/headers/ApiVersion'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          description: Unauthorized - invalid client credentials
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthenticationError'
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Refusal'
+        '403':
+          headers:
+            X-Terra-Version:
+              $ref: '#/components/headers/ApiVersion'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          description: The credential lacks the scope this operation requires (code `scope_missing`) or is not granted for this dev-id (code `audience_restricted`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Refusal'
+        '404':
+          headers:
+            X-Terra-Version:
+              $ref: '#/components/headers/ApiVersion'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          description: Results not found for this order item
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '500':
+          headers:
+            X-Terra-Version:
+              $ref: '#/components/headers/ApiVersion'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '503':
+          headers:
+            X-Terra-Version:
+              $ref: '#/components/headers/ApiVersion'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          description: Current authorization is unavailable; retry after the dependency recovers.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Refusal'
+  /api/v1/results/{orderItemID}/raw-data/{fileID}:
+    get:
+      operationId: getResultRawFileUrl
+      summary: Get a presigned URL for a raw genome file
+      tags:
+        - results
+      description: |-
+        Returns a short-lived URL to download one `ready` raw genome file.
+
+        - The URL expires at `expires_at`, at most 45 seconds after the request was authorised and sooner if your token expires first. Expiry is checked when a download starts, so a download under way runs to completion. To resume an interrupted download, request a fresh URL and send a `Range` header.
+        - The file downloads as an attachment named `file_name`, byte for byte as stored: compare it with the listed `size_bytes` and `sha256`.
+        - A file that is not `ready` returns 409 with code `raw_data_not_ready`.
+      parameters:
+        - $ref: '#/components/parameters/ApiVersion'
+        - name: orderItemID
+          in: path
+          description: The order item's `order_item_id`.
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+        - name: test_taker_id
+          in: query
+          description: The order item's `test_taker_id`. Another test taker's id returns 400.
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+        - name: fileID
+          in: path
+          description: The file's `file_id` from `GET /api/v1/results/{orderItemID}/raw-data`.
+          required: true
+          schema:
+            type: string
+      x-required-token-scope: vantage:read
+      security:
+        - BasicAuth: []
+        - DataBearer: []
+          DevIDHeader: []
+      responses:
+        '200':
+          headers:
+            X-Terra-Version:
+              $ref: '#/components/headers/ApiVersion'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          description: Successfully generated download URL
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RawFileURLResponse'
+        '400':
+          headers:
+            X-Terra-Version:
+              $ref: '#/components/headers/ApiVersion'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          description: Invalid or missing order item ID. An unsupported `X-Terra-Version` also returns 400 with code `invalid_api_version`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '401':
+          headers:
+            X-Terra-Version:
+              $ref: '#/components/headers/ApiVersion'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          description: Unauthorized - invalid client credentials
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthenticationError'
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Refusal'
+        '403':
+          headers:
+            X-Terra-Version:
+              $ref: '#/components/headers/ApiVersion'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          description: The credential lacks the scope this operation requires (code `scope_missing`) or is not granted for this dev-id (code `audience_restricted`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Refusal'
+        '404':
+          headers:
+            X-Terra-Version:
+              $ref: '#/components/headers/ApiVersion'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          description: Results not found for this order item
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '409':
+          headers:
+            X-Terra-Version:
+              $ref: '#/components/headers/ApiVersion'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          description: The file is not `ready` yet (code `raw_data_not_ready`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RawDataNotReadyProblem'
+        '500':
+          headers:
+            X-Terra-Version:
+              $ref: '#/components/headers/ApiVersion'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '503':
+          headers:
+            X-Terra-Version:
+              $ref: '#/components/headers/ApiVersion'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          description: Current authorization is unavailable; retry after the dependency recovers.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Refusal'
   /api/v1/results/{orderItemID}/acknowledge:
     post:
       operationId: acknowledgeResults
@@ -2512,6 +2770,26 @@ webhooks:
           application/json:
             schema:
               $ref: '#/components/schemas/OrderItemResultsStatusChangedEvent'
+      responses:
+        '200':
+          description: Return any 2xx quickly to acknowledge receipt.
+  order_item.raw_data_status_change:
+    post:
+      operationId: webhookOrderItemRawDataStatusChange
+      tags:
+        - webhooks
+      security: []
+      summary: Order item raw genome files copied
+      description: |-
+        Sent once every raw genome file of a DNA result is `ready` or `failed`, after `results.results_ready`. `data.raw_data_status` is `ready` when every file is ready, `failed` when none is, and `partial` otherwise. List the files with `GET /api/v1/results/{orderItemID}/raw-data`.
+
+        Signing, `X-Terra-Trace-Id`, `X-Terra-Version`, `X-Terra-Ordering-Timestamp`, at-least-once delivery and retries are the same as for `order.status_changed`; see its description.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrderItemRawDataStatusChangedEvent'
       responses:
         '200':
           description: Return any 2xx quickly to acknowledge receipt.
@@ -3858,6 +4136,179 @@ components:
               format: date-time
               description: When readiness was first recorded; stable across retries and resends.
               example: '2026-12-07T09:00:00Z'
+    OrderItemRawDataStatusChangedEvent:
+      type: object
+      required:
+        - event_type
+        - event_id
+        - timestamp
+        - data
+      properties:
+        event_type:
+          type: string
+          const: order_item.raw_data_status_change
+        event_id:
+          type: string
+          description: Unique per event; deduplicate on this. Equals the X-Terra-Trace-Id header.
+          example: '249958796259139584'
+        timestamp:
+          type: integer
+          description: Unix seconds when the delivery body was built.
+        test:
+          type: boolean
+          const: true
+          description: Present only on events from `POST /api/v1/webhook-events/generate`, which describe no real order.
+        data:
+          type: object
+          required:
+            - order_id
+            - order_item_id
+            - variant_id
+            - raw_data_status
+            - test_taker
+          properties:
+            order_id:
+              type: string
+              example: '333410942627700736'
+            order_item_id:
+              type: string
+              example: '333410942627700737'
+            variant_id:
+              type: string
+              example: '100011'
+            raw_data_status:
+              type: string
+              enum:
+                - ready
+                - partial
+                - failed
+              description: 'ready: every raw file is ready. failed: none is. partial: some are; GET /api/v1/results/{orderItemID}/raw-data says which.'
+            test_taker:
+              type: object
+              required:
+                - test_taker_id
+                - first_name
+                - last_name
+                - email
+                - phone_number
+              properties:
+                test_taker_id:
+                  type: string
+                  example: '333410942627700738'
+                first_name:
+                  type: string
+                last_name:
+                  type: string
+                email:
+                  type: string
+                phone_number:
+                  type: string
+                  description: E.164 phone number
+                  example: '+447911123456'
+    RawFile:
+      type: object
+      required:
+        - file_id
+        - format
+        - file_name
+        - size_bytes
+        - sha256
+        - status
+      properties:
+        file_id:
+          type: string
+          example: '388900000000000001'
+        format:
+          type: string
+          description: 'vcf (a gzipped VCF), cram (the aligned reads) or crai (the CRAM''s index). Non-exhaustive: new formats may be added without a new API version.'
+          example: cram
+        file_name:
+          type: string
+          description: The name the file downloads as. A CRAM's index is named after it, as tools expect.
+          example: 333410942627700737.cram
+        size_bytes:
+          type:
+            - integer
+            - 'null'
+          format: int64
+          description: The file's size; null until it is ready.
+          example: 16257936077
+        sha256:
+          type:
+            - string
+            - 'null'
+          description: Hex SHA-256 of the file's bytes; null until it is ready.
+          example: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+        status:
+          type: string
+          enum:
+            - copying
+            - ready
+            - failed
+          example: ready
+    ListRawFilesResponse:
+      type: object
+      required:
+        - data
+        - has_more
+        - next_cursor
+      description: Every raw file of the result; has_more is always false.
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/RawFile'
+        has_more:
+          type: boolean
+        next_cursor:
+          type:
+            - string
+            - 'null'
+    RawFileURLResponse:
+      type: object
+      required:
+        - download_url
+        - expires_at
+      properties:
+        download_url:
+          type: string
+          example: https://storage.googleapis.com/bucket/raw/388900000000000001.cram?signature=abc123
+        expires_at:
+          type: string
+          format: date-time
+          example: '2026-12-08T18:00:45Z'
+    RawDataNotReadyProblem:
+      description: '409 when a raw file is not ready to download. (Flat rather than an allOf over ProblemDetail: the conformance gate seals declared objects.)'
+      type: object
+      required:
+        - code
+        - detail
+        - status
+        - title
+        - type
+      properties:
+        detail:
+          type: string
+          example: 'the raw file is not ready to download: its status is copying'
+        instance:
+          type: string
+          example: /api/v1/results/333410942627700737/raw-data/388900000000000001
+        status:
+          type: integer
+          example: 409
+        title:
+          type: string
+          example: Conflict
+        type:
+          type: string
+          example: https://docs.tryterra.co/vantage-api/errors/conflict-error
+        code:
+          type: string
+          enum:
+            - raw_data_not_ready
+        remediation:
+          type: string
+          example: Wait for the order_item.raw_data_status_change webhook, or list the files again later.
     OrderItemResultsStatusChangedEvent:
       type: object
       required:
@@ -4799,9 +5250,10 @@ components:
           enum:
             - order.status_changed
             - order_item.results_status_change
+            - order_item.raw_data_status_change
         status:
           type: string
-          description: The `data.status` (for order.status_changed) or `data.results_status` (for order_item.results_status_change) the event carries, from that webhook's enum. Defaults to `order.delivery_fulfilled` and `results.results_ready`.
+          description: The `data.status` (for order.status_changed), `data.results_status` (for order_item.results_status_change) or `data.raw_data_status` (for order_item.raw_data_status_change) the event carries, from that webhook's enum. Defaults to `order.delivery_fulfilled`, `results.results_ready` and `ready`.
           example: results.results_ready
     GenerateWebhookEventResponse:
       type: object
@@ -4913,7 +5365,7 @@ components:
           example: '333410942627700737'
         event_type:
           type: string
-          description: Same vocabulary as the webhook event_type field (currently order.status_changed, order_item.status_changed and order_item.results_status_change, and the explicitly enabled order_item.collection_ready). Open set - new event types may appear; treat unknown values as deliveries of a newer event family.
+          description: Same vocabulary as the webhook event_type field (currently order.status_changed, order_item.status_changed and order_item.results_status_change, order_item.raw_data_status_change, and the explicitly enabled order_item.collection_ready). Open set - new event types may appear; treat unknown values as deliveries of a newer event family.
           example: order_item.results_status_change
         order_id:
           type: string

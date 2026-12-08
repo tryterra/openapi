@@ -525,6 +525,16 @@
     ],
     "sensitive": true
   },
+  "getVantageResultRawFileUrl": {
+    "confirmation_reason": null,
+    "dangerous": false,
+    "dry_run": false,
+    "method": "get",
+    "scopes": [
+      "payloads:read"
+    ],
+    "sensitive": true
+  },
   "getVantageSimulation": {
     "confirmation_reason": null,
     "dangerous": false,
@@ -874,6 +884,16 @@
       "vantageconfig:read"
     ],
     "sensitive": false
+  },
+  "listVantageResultRawFiles": {
+    "confirmation_reason": null,
+    "dangerous": false,
+    "dry_run": false,
+    "method": "get",
+    "scopes": [
+      "vantage:read"
+    ],
+    "sensitive": true
   },
   "listVantageResults": {
     "confirmation_reason": null,
