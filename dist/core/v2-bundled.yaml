@@ -5,7 +5,7 @@ info:
 
     **Lab reports versioning.** The report endpoints (`/reports`, and the deprecated `/lab-reports`) are versioned by date. Send `X-Terra-Version: <date>` to choose the version a request is served in: the newest version on or before that date. Without the header a request gets the environment's pinned version. An environment without a pin is pinned to the latest version on its first request; change the pin through the admin API (`PUT /api/v3/admin/environments/{dev_id}/lab-reports/api-version`). Every authenticated response carries `X-Terra-Version` stating the version it was served in, and every `lab_report` webhook delivery carries the environment's version. A malformed or future date returns 400 with code `invalid_api_version`. Versions are `2026-10-21` (latest: the report list is paginated) and `2026-03-24` (the list returns up to 500 reports in `sessions`). This document describes the latest version.
   title: Terra API
-  version: 2026.12.07
+  version: 2026.12.08
   license:
     name: Apache-2.0
     url: https://github.com/tryterra/openapi/blob/master/LICENSE
@@ -2591,10 +2591,10 @@ webhooks:
   connection_error:
     post:
       description: |-
-        Fires when a provider refuses Terra access to a user's data, meaning the user, or their account with the provider, has to act before data flows again.
+        Fires when a provider refuses Terra access to a user's data, meaning the user, their account with the provider, or your app with the provider has to change before data flows again.
 
-        - `error` says why and what fixes it: branch on `error.action`, and handle an `error.code` you do not recognise by its `action`. `reconnect` asks you to send the user through your auth flow again; `fix_at_provider` asks the user to change something with the provider, at `error.action_url` when present.
-        - Sent on the first refusal, again at once if the reason changes, and otherwise at most once a day while the provider keeps refusing.
+        - `error` says why and what fixes it: branch on `error.action`, and handle an `error.code` you do not recognise by its `action`. `reconnect` asks you to send the user through your auth flow again; `fix_at_provider` asks the user to change something with the provider, at `error.action_url` when present; `fix_app_settings` asks you to fix your app with the provider. Show `error.user_message` for an action you do not recognise, without reconnecting the user.
+        - Sent on the first refusal, again at once if the reason changes, and otherwise at most once a day while the provider keeps refusing. `provider_app_rejected` is not repeated daily: the environment doctor's `source_app_rejected` check reports it.
         - `connection_restored` follows once every refused data type is returned again.
         - Unlike `access_revoked`, Terra cannot tell whether the user revoked access deliberately or the failure is transient, so prompt the user to fix the connection before removing their data.
       summary: Connection error event
@@ -4098,12 +4098,12 @@ components:
           type: string
           examples:
             - provider_account_not_set_up
-          description: 'Why the provider refused the connection. An open set: handle a code you do not recognise by its action. provider_account_not_set_up: the user has not finished setting up their account with the provider. provider_plan_required: the user''s plan with the provider does not include this data. credentials_invalid: the provider no longer accepts the connection''s credentials. missing_permissions: the user did not grant a permission this data needs. unknown: the provider refused without saying why.'
+          description: 'Why the provider refused the connection. An open set: handle a code you do not recognise by its action. provider_account_not_set_up: the user has not finished setting up their account with the provider. provider_plan_required: the user''s plan with the provider does not include this data. credentials_invalid: the provider no longer accepts the connection''s credentials. missing_permissions: the user did not grant a permission this data needs. provider_app_rejected: the provider rejected your app, so every connection made through it is refused until you fix it. unknown: the provider refused without saying why.'
         action:
           type: string
           examples:
             - fix_at_provider
-          description: 'What fixes the refusal. An open set. reconnect: send the user through your auth flow again. fix_at_provider: the user has to change something with the provider, at action_url when present; reconnecting does not help. none: nothing to do.'
+          description: 'What fixes the refusal. An open set. reconnect: send the user through your auth flow again. fix_at_provider: the user has to change something with the provider, at action_url when present; reconnecting does not help. fix_app_settings: you have to fix your app with the provider; the user can do nothing and reconnecting does not help. none: nothing to do. Handle an action you do not recognise by showing user_message, without reconnecting the user.'
         user_message:
           type: string
           description: A message you can show the user as it is.

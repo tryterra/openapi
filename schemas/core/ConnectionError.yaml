@@ -18,12 +18,12 @@ properties:
     type: string
     examples:
       - provider_account_not_set_up
-    description: "Why the provider refused the connection. An open set: handle a code you do not recognise by its action. provider_account_not_set_up: the user has not finished setting up their account with the provider. provider_plan_required: the user's plan with the provider does not include this data. credentials_invalid: the provider no longer accepts the connection's credentials. missing_permissions: the user did not grant a permission this data needs. unknown: the provider refused without saying why."
+    description: "Why the provider refused the connection. An open set: handle a code you do not recognise by its action. provider_account_not_set_up: the user has not finished setting up their account with the provider. provider_plan_required: the user's plan with the provider does not include this data. credentials_invalid: the provider no longer accepts the connection's credentials. missing_permissions: the user did not grant a permission this data needs. provider_app_rejected: the provider rejected your app, so every connection made through it is refused until you fix it. unknown: the provider refused without saying why."
   action:
     type: string
     examples:
       - fix_at_provider
-    description: "What fixes the refusal. An open set. reconnect: send the user through your auth flow again. fix_at_provider: the user has to change something with the provider, at action_url when present; reconnecting does not help. none: nothing to do."
+    description: "What fixes the refusal. An open set. reconnect: send the user through your auth flow again. fix_at_provider: the user has to change something with the provider, at action_url when present; reconnecting does not help. fix_app_settings: you have to fix your app with the provider; the user can do nothing and reconnecting does not help. none: nothing to do. Handle an action you do not recognise by showing user_message, without reconnecting the user."
   user_message:
     type: string
     description: A message you can show the user as it is.
