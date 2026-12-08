@@ -1,7 +1,7 @@
 openapi: 3.2.0
 info:
   title: Terra Admin API
-  version: 2026.12.07
+  version: 2026.12.08
   license:
     name: Apache-2.0
     url: https://github.com/tryterra/openapi/blob/master/LICENSE
@@ -5352,6 +5352,164 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /environments/{dev_id}/synthetic-users/providers:
+    get:
+      operationId: listSyntheticProviders
+      x-terra-help: List the providers a synthetic user can act like, with the data types each sends.
+      tags:
+        - users
+      summary: List synthetic providers
+      description: |-
+        Lists the real providers a synthetic user can act like, A to Z by name, with the data types each one sends. Pass a provider's `key` as `provider` when creating a synthetic user.
+
+        - Deprecated providers and providers with no data a persona can generate are left out.
+        - `popular_rank` orders the few providers to offer first; the rest have it null.
+      security:
+        - adminToken:
+            - connections:read
+      parameters:
+        - $ref: '#/components/parameters/DevId'
+      responses:
+        '200':
+          description: The providers a synthetic user can act like.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/SyntheticProvider'
+                  has_more:
+                    type: boolean
+                  next_cursor:
+                    type:
+                      - string
+                      - 'null'
+                required:
+                  - data
+                  - has_more
+                  - next_cursor
+              example:
+                data:
+                  - key: garmin
+                    name: Garmin
+                    data_types:
+                      - daily
+                      - sleep
+                      - activity
+                      - body
+                      - menstruation
+                    icon_url: https://api.tryterra.co/static/icons/garmin.webp
+                    popular_rank: 1
+                  - key: strava
+                    name: Strava
+                    data_types:
+                      - activity
+                    icon_url: https://api.tryterra.co/static/icons/strava.webp
+                    popular_rank: 5
+                has_more: false
+                next_cursor: null
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /environments/{dev_id}/synthetic-users/test-login:
+    get:
+      operationId: getSyntheticTestLogin
+      x-terra-help: Show whether testers can connect synthetic users through the connect flow.
+      tags:
+        - users
+      summary: Get the synthetic test login
+      description: |-
+        Whether the environment's testers can connect synthetic users through the connect flow (`resource=SYNTHETIC`).
+
+        - `available` is true in a test environment of an account that has the synthetic test login.
+        - `enabled` is on until the environment's team turns it off.
+      security:
+        - adminToken:
+            - connections:read
+      parameters:
+        - $ref: '#/components/parameters/DevId'
+      responses:
+        '200':
+          description: The environment's test login switch.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SyntheticTestLogin'
+              example:
+                available: true
+                enabled: true
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+    put:
+      operationId: setSyntheticTestLogin
+      x-terra-help: Turn the synthetic test login on or off for a test environment (testdata:write).
+      tags:
+        - users
+      summary: Set the synthetic test login
+      description: |-
+        Turns the environment's synthetic test login on or off.
+
+        - Off refuses new test logins with a 403 and hides the widget's test tile.
+        - Synthetic users that already exist keep getting data, and synthetic users can still be created here.
+        - Refused with 422 in a production environment or for an account without the synthetic test login.
+      security:
+        - adminToken:
+            - testdata:write
+      parameters:
+        - $ref: '#/components/parameters/DevId'
+        - $ref: '#/components/parameters/DryRun'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SetSyntheticTestLoginRequest'
+      responses:
+        '200':
+          description: The switch after the change; or DryRunResult when ?dry_run=true, whose preview is the switch as it would be.
+          content:
+            application/json:
+              schema:
+                type: object
+                anyOf:
+                  - $ref: '#/components/schemas/SyntheticTestLogin'
+                  - $ref: '#/components/schemas/DryRunResult'
+              example:
+                available: true
+                enabled: false
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
         '429':
           $ref: '#/components/responses/RateLimited'
         '503':
@@ -17236,6 +17394,95 @@ components:
             - low
             - normal
             - high
+    SyntheticProvider:
+      type: object
+      description: A real provider a synthetic user can act like, with the data types it sends, e.g. Strava sends only activity.
+      properties:
+        key:
+          type: string
+          description: The value to pass as provider when creating a synthetic user, e.g. garmin.
+        name:
+          type: string
+          description: Display name, e.g. Garmin.
+        data_types:
+          type: array
+          description: 'The data types this provider sends: daily, sleep, activity, body, nutrition, menstruation.'
+          items:
+            type: string
+        icon_url:
+          type: string
+          description: The provider's logo.
+        popular_rank:
+          type:
+            - integer
+            - 'null'
+          description: 1 for the provider to offer first, then 2, 3...; null for the rest, which are a search away.
+          minimum: -2147483648
+          maximum: 2147483647
+      required:
+        - key
+        - name
+        - data_types
+        - icon_url
+        - popular_rank
+      x-terra-operations:
+        - method_name: list
+          operation: get
+          path: /environments/{dev_id}/synthetic-users/providers
+          columns:
+            - key
+            - name
+            - data_types
+            - popular_rank
+          examples:
+            - summary: List the providers a synthetic user can act like
+              args:
+                - --env
+                - <dev-id>
+      x-terra-summary: List the real providers a synthetic user can act like
+      x-terra-resource: synthetic-providers
+    SyntheticTestLogin:
+      type: object
+      description: 'An environment''s synthetic test login: whether its testers can connect synthetic users through the connect flow.'
+      properties:
+        available:
+          type: boolean
+          description: True in a test environment of an account that has the synthetic test login; false in production.
+        enabled:
+          type: boolean
+          description: Whether testers can connect new synthetic users. On until turned off; always false when not available.
+      required:
+        - available
+        - enabled
+      x-terra-operations:
+        - method_name: get
+          operation: get
+          path: /environments/{dev_id}/synthetic-users/test-login
+          examples:
+            - summary: See whether testers can connect synthetic users
+              args:
+                - --env
+                - <dev-id>
+        - method_name: set
+          operation: put
+          path: /environments/{dev_id}/synthetic-users/test-login
+          examples:
+            - summary: Turn the test login off
+              args:
+                - --env
+                - <dev-id>
+                - --enabled=false
+      x-terra-summary: Turn the synthetic test login on or off for a test environment
+      x-terra-resource: synthetic-test-login
+    SetSyntheticTestLoginRequest:
+      type: object
+      properties:
+        enabled:
+          type: boolean
+          description: Off refuses new test logins and hides the widget's test tile; synthetic users that already exist keep getting data.
+          x-terra-help: true to turn the test login on, false to turn it off.
+      required:
+        - enabled
     SyntheticUser:
       type: object
       description: 'A synthetic user: a connection that receives generated data shaped by a persona, in time-boxed runs.'

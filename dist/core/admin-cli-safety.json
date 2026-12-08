@@ -385,6 +385,16 @@
     ],
     "sensitive": false
   },
+  "getSyntheticTestLogin": {
+    "confirmation_reason": null,
+    "dangerous": false,
+    "dry_run": false,
+    "method": "get",
+    "scopes": [
+      "connections:read"
+    ],
+    "sensitive": false
+  },
   "getSyntheticUser": {
     "confirmation_reason": null,
     "dangerous": false,
@@ -752,6 +762,16 @@
     "method": "get",
     "scopes": [
       "destinations:write"
+    ],
+    "sensitive": false
+  },
+  "listSyntheticProviders": {
+    "confirmation_reason": null,
+    "dangerous": false,
+    "dry_run": false,
+    "method": "get",
+    "scopes": [
+      "connections:read"
     ],
     "sensitive": false
   },
@@ -1201,6 +1221,16 @@
     "method": "put",
     "scopes": [
       "providers:write"
+    ],
+    "sensitive": false
+  },
+  "setSyntheticTestLogin": {
+    "confirmation_reason": null,
+    "dangerous": false,
+    "dry_run": true,
+    "method": "put",
+    "scopes": [
+      "testdata:write"
     ],
     "sensitive": false
   },
