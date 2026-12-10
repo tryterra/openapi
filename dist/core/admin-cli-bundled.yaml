@@ -1,7 +1,7 @@
 openapi: 3.2.0
 info:
   title: Terra Admin API
-  version: 2026.12.08.2
+  version: 2026.12.10
   license:
     name: Apache-2.0
     url: https://github.com/tryterra/openapi/blob/master/LICENSE
@@ -5435,7 +5435,7 @@ paths:
       description: |-
         Whether the environment's testers can connect synthetic users through the connect flow (`resource=SYNTHETIC`).
 
-        - `available` is true in a test environment of an account that has the synthetic test login.
+        - `available` is true in any test environment and false in production.
         - `enabled` is on until the environment's team turns it off.
       security:
         - adminToken:
@@ -5473,7 +5473,7 @@ paths:
 
         - Off refuses new test logins with a 403 and hides the widget's test tile.
         - Synthetic users that already exist keep getting data, and synthetic users can still be created here.
-        - Refused with 422 in a production environment or for an account without the synthetic test login.
+        - Refused with 422 in a production environment.
       security:
         - adminToken:
             - testdata:write
@@ -17648,7 +17648,7 @@ components:
       properties:
         available:
           type: boolean
-          description: True in a test environment of an account that has the synthetic test login; false in production.
+          description: True in any test environment; false in production.
         enabled:
           type: boolean
           description: Whether testers can connect new synthetic users. On until turned off; always false when not available.
