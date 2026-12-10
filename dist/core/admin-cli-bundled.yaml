@@ -1,7 +1,7 @@
 openapi: 3.2.0
 info:
   title: Terra Admin API
-  version: 2026.12.10
+  version: 2026.12.10.1
   license:
     name: Apache-2.0
     url: https://github.com/tryterra/openapi/blob/master/LICENSE
@@ -18016,6 +18016,9 @@ components:
           type: string
         display_name:
           type: string
+        formula:
+          type: string
+          description: How the provider aggregates the meter within a period, such as `sum` or `last`. Absent when the provider reports no aggregation.
       required:
         - event_name
         - display_name
