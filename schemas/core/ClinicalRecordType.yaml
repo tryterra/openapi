@@ -19,4 +19,14 @@ anyOf:
   - type: string
     const: clinical_note
   - type: string
-description: "The kind of clinical record, from HealthKit's clinical type identifiers, in snake_case. The values may be extended: a type Apple adds is stored and served in the same snake_case spelling before it is listed here."
+    const: pregnancy
+  - type: string
+    const: social_history
+  - type: string
+    const: visit
+  - type: string
+    const: personal_details
+  - type: string
+    const: practitioner_details
+  - type: string
+description: "The kind of clinical record, in snake_case: HealthKit's clinical type identifiers, then the Health Connect medical resource types HealthKit has no counterpart for (pregnancy, social_history, visit, personal_details, practitioner_details; Android SDK beta). A type both stores have keeps one spelling. The values may be extended: a type a store adds is stored and served in the same snake_case spelling before it is listed here."

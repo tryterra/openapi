@@ -5,7 +5,7 @@ info:
 
     **Lab reports versioning.** The report endpoints (`/reports`, and the deprecated `/lab-reports`) are versioned by date. Send `X-Terra-Version: <date>` to choose the version a request is served in: the newest version on or before that date. Without the header a request gets the environment's pinned version. An environment without a pin is pinned to the latest version on its first request; change the pin through the admin API (`PUT /api/v3/admin/environments/{dev_id}/lab-reports/api-version`). Every authenticated response carries `X-Terra-Version` stating the version it was served in, and every `lab_report` webhook delivery carries the environment's version. A malformed or future date returns 400 with code `invalid_api_version`. Versions are `2026-10-21` (latest: the report list is paginated) and `2026-03-24` (the list returns up to 500 reports in `sessions`). This document describes the latest version.
   title: Terra API
-  version: 2026.12.08
+  version: 2026.12.11
   license:
     name: Apache-2.0
     url: https://github.com/tryterra/openapi/blob/master/LICENSE
@@ -4905,7 +4905,7 @@ components:
           type: string
           examples:
             - Hemoglobin A1c
-          description: The record's display name as the phone's health store shows it.
+          description: The record's display name as the phone's health store shows it. Health Connect has none, so the Android SDK derives it from the FHIR resource (code text, then the first coding display, then the resource type).
         source_name:
           type: string
           examples:
@@ -11719,7 +11719,17 @@ components:
         - type: string
           const: clinical_note
         - type: string
-      description: 'The kind of clinical record, from HealthKit''s clinical type identifiers, in snake_case. The values may be extended: a type Apple adds is stored and served in the same snake_case spelling before it is listed here.'
+          const: pregnancy
+        - type: string
+          const: social_history
+        - type: string
+          const: visit
+        - type: string
+          const: personal_details
+        - type: string
+          const: practitioner_details
+        - type: string
+      description: 'The kind of clinical record, in snake_case: HealthKit''s clinical type identifiers, then the Health Connect medical resource types HealthKit has no counterpart for (pregnancy, social_history, visit, personal_details, practitioner_details; Android SDK beta). A type both stores have keeps one spelling. The values may be extended: a type a store adds is stored and served in the same snake_case spelling before it is listed here.'
     ClinicalRecordFhir:
       $schema: https://json-schema.org/draft/2020-12/schema
       type: object
@@ -11739,10 +11749,12 @@ components:
             - type: string
               const: R4
             - type: string
+              const: R4B
+            - type: string
               const: DSTU2
             - type: string
             - type: 'null'
-          description: 'The FHIR release of the resource as the phone reported it, today R4 or DSTU2. The values may be extended: a release a newer iOS reports is stored as received. Null when the phone did not report one (iOS before 14).'
+          description: 'The FHIR release of the resource as the phone reported it, today R4 or DSTU2 from HealthKit and R4 or R4B from Health Connect. The values may be extended: a release a newer OS reports is stored as received. Null when the phone did not report one (iOS before 14).'
         source_url:
           anyOf:
             - type: string

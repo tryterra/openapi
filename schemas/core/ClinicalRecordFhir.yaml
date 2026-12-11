@@ -16,10 +16,12 @@ properties:
       - type: string
         const: R4
       - type: string
+        const: R4B
+      - type: string
         const: DSTU2
       - type: string
       - type: "null"
-    description: "The FHIR release of the resource as the phone reported it, today R4 or DSTU2. The values may be extended: a release a newer iOS reports is stored as received. Null when the phone did not report one (iOS before 14)."
+    description: "The FHIR release of the resource as the phone reported it, today R4 or DSTU2 from HealthKit and R4 or R4B from Health Connect. The values may be extended: a release a newer OS reports is stored as received. Null when the phone did not report one (iOS before 14)."
   source_url:
     anyOf:
       - type: string

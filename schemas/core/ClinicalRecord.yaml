@@ -11,7 +11,7 @@ properties:
     type: string
     examples:
       - Hemoglobin A1c
-    description: The record's display name as the phone's health store shows it.
+    description: The record's display name as the phone's health store shows it. Health Connect has none, so the Android SDK derives it from the FHIR resource (code text, then the first coding display, then the resource type).
   source_name:
     type: string
     examples:
