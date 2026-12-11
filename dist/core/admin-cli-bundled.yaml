@@ -1,7 +1,7 @@
 openapi: 3.2.0
 info:
   title: Terra Admin API
-  version: 2026.12.11
+  version: 2026.12.11.1
   license:
     name: Apache-2.0
     url: https://github.com/tryterra/openapi/blob/master/LICENSE
@@ -962,14 +962,14 @@ paths:
   /billing/invoice-details:
     post:
       operationId: updateInvoiceDetails
-      x-terra-confirmation-reason: Changes the name and VAT number on your future invoices.
+      x-terra-confirmation-reason: Changes the name, email, address and tax IDs on your future invoices.
       x-terra-help: Set the legal name and VAT number printed on invoices. Issued invoices keep the details they were finalized with.
       summary: Set invoice billing details
       description: |-
-        Sets the legal entity name and EU, UK or Swiss VAT number on the authenticated canonical billing customer, creating that customer for a first purchase.
+        Sets the legal entity name, billing email, address and tax IDs on the authenticated canonical billing customer, creating that customer for a first purchase.
 
-        - Both freeze onto an invoice at finalization, so set them before subscribing.
-        - A VAT number replaces any other of the same type.
+        - They freeze onto an invoice at finalization, so set them before subscribing.
+        - A tax ID replaces any other of the same type.
       tags:
         - billing
       security:
@@ -10554,14 +10554,47 @@ components:
           type: string
           description: Legal entity invoices are billed to. Omitted keeps the current name.
           x-terra-help: Legal entity name printed on invoices. Omitted keeps the current name.
+        email:
+          type: string
+          description: Address invoices are emailed to. Omitted keeps the current email.
+          x-terra-help: Email address invoices are sent to. Omitted keeps the current email.
+        address:
+          type: object
+          description: Billing address printed on invoices. Replaces the whole address; omitted keeps the current one.
+          properties:
+            line1:
+              type: string
+            line2:
+              type: string
+            city:
+              type: string
+            state:
+              type: string
+            postal_code:
+              type: string
+            country:
+              type: string
+              description: Two-letter ISO country code.
+          x-terra-help: Billing address printed on invoices, as JSON. Replaces the whole address.
         tax_id:
           type: string
-          description: EU (including XI), UK or Swiss (CHE…MWST/TVA/IVA/VAT) VAT number. Replaces any other number of the same type; other regimes are rejected.
-          x-terra-help: EU, UK or Swiss VAT number. Replaces an existing number of the same type.
+          description: Tax ID. Without tax_id_type it must be an EU (including XI), UK or Swiss (CHE…MWST/TVA/IVA/VAT) VAT number. Replaces any other number of the same type.
+          x-terra-help: Tax ID; EU, UK or Swiss VAT unless --tax-id-type is set. Replaces an existing number of the same type.
+        tax_id_type:
+          type: string
+          description: Stripe tax ID type for tax_id, such as us_ein. Stripe validates the value against it.
+          x-terra-help: Stripe tax ID type for --tax-id, such as us_ein.
+        remove_tax_ids:
+          type: array
+          description: Tax IDs to remove, by id. IDs that do not belong to this account are ignored.
+          items:
+            type: string
+          maxItems: 20
+          x-terra-help: Tax ID ids to remove from invoices.
         startup_onboarding:
           type: boolean
-          description: 'First event-plan onboarding. Only first customer creation sets the historical startup credit alert threshold; an existing customer is unchanged. Rejected once the company has finished onboarding, and on its own: billing_name or tax_id is required.'
-          x-terra-help: Mark the first event-plan onboarding; existing customers are unchanged. Needs --billing-name or --tax-id.
+          description: 'First event-plan onboarding. Only first customer creation sets the historical startup credit alert threshold; an existing customer is unchanged. Rejected once the company has finished onboarding, and on its own: another field is required.'
+          x-terra-help: Mark the first event-plan onboarding; existing customers are unchanged. Needs another field.
       x-terra-operations:
         - method_name: update
           operation: post
@@ -10573,7 +10606,7 @@ components:
                 - Acme Ltd
                 - --tax-id
                 - GB123456789
-      x-terra-summary: The legal name and VAT number printed on invoices
+      x-terra-summary: The legal name, email, address and tax IDs printed on invoices
       x-terra-resource: billing.invoice-details
     BillingState:
       type: object

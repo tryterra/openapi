@@ -1345,7 +1345,7 @@
     "sensitive": false
   },
   "updateInvoiceDetails": {
-    "confirmation_reason": "Changes the name and VAT number on your future invoices.",
+    "confirmation_reason": "Changes the name, email, address and tax IDs on your future invoices.",
     "dangerous": true,
     "dry_run": true,
     "method": "post",
