@@ -1,7 +1,7 @@
 openapi: 3.2.0
 info:
   title: Terra Admin API
-  version: 2026.12.11.1
+  version: 2026.12.11.2
   license:
     name: Apache-2.0
     url: https://github.com/tryterra/openapi/blob/master/LICENSE
@@ -11565,8 +11565,14 @@ components:
           items:
             $ref: '#/components/schemas/DestinationConfigField'
         aws_role_setup:
-          description: 'On s3 and sqs, when Terra can assume a role in your AWS account instead of using an access key: what you need to create that role. Absent on the public catalogue.'
+          description: 'When Terra can assume a role in your AWS account instead of using stored credentials: what you need to create that role. On s3 and sqs, and on sql, kafka and mongodb where this deployment has a role template for them. Absent on the public catalogue.'
           $ref: '#/components/schemas/AwsRoleSetup'
+        gcp_destination_setup:
+          description: 'On gcs and firestore, when Terra can deliver as its own service account instead of an uploaded key: the account to grant. Absent on the public catalogue.'
+          $ref: '#/components/schemas/GcpDestinationSetup'
+        azure_destination_setup:
+          description: 'On azureblob, when Terra can deliver as its own Service Principal instead of a SAS token: the principal to grant, and the client_id to send in the destination''s config. Absent on the public catalogue.'
+          $ref: '#/components/schemas/AzureDestinationSetup'
       required:
         - type
         - display_name
@@ -18321,6 +18327,37 @@ components:
         - terra_principal_arn
         - template_url
         - quick_create_url
+    GcpDestinationSetup:
+      type: object
+      description: What you need to let Terra's service account write to your GCS bucket or Firestore database.
+      properties:
+        service_account_email:
+          type: string
+          description: Terra's service account. Grant it the role below, then send this as service_account_email.
+        gcs_role:
+          type: string
+          description: The role to grant on a GCS bucket, when this deployment names one.
+        firestore_role:
+          type: string
+          description: The role to grant on a Firestore database, when this deployment names one.
+      required:
+        - service_account_email
+    AzureDestinationSetup:
+      type: object
+      description: What you need to let Terra's Service Principal write to your Azure Blob container.
+      properties:
+        client_id:
+          type: string
+          description: Terra's Service Principal. Assign it the role below on your container, then send this as client_id.
+        tenant_id:
+          type: string
+          description: The Microsoft Entra tenant Terra's Service Principal belongs to.
+        role:
+          type: string
+          description: The Azure role to assign on the container.
+      required:
+        - client_id
+        - role
     AwsSecretRefConfigView:
       type: object
       properties:
