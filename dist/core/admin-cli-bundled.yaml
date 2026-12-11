@@ -1,7 +1,7 @@
 openapi: 3.2.0
 info:
   title: Terra Admin API
-  version: 2026.12.10.1
+  version: 2026.12.11
   license:
     name: Apache-2.0
     url: https://github.com/tryterra/openapi/blob/master/LICENSE
@@ -18470,6 +18470,14 @@ components:
     MongodbDestinationConfig:
       type: object
       properties:
+        connection_string:
+          type:
+            - string
+            - 'null'
+          description: |-
+            Write-only. A full mongodb:// or mongodb+srv:// connection string, as Atlas or DocumentDB gives it.
+            It is split into scheme, host (with the string's options), database, username and password;
+            any of those fields sent alongside it wins. It must name a database. It is never stored.
         scheme:
           type:
             - string
@@ -18495,6 +18503,16 @@ components:
             - string
             - 'null'
           description: Write-only.
+        role_arn:
+          type:
+            - string
+            - 'null'
+          description: 'For DocumentDB IAM auth: the role Terra assumes, instead of a username and password.'
+        region:
+          type:
+            - string
+            - 'null'
+          description: The AWS region of the DocumentDB cluster, for IAM auth.
       additionalProperties: false
     KafkaDestinationConfig:
       type: object
@@ -18750,12 +18768,22 @@ components:
           type:
             - string
             - 'null'
+        role_arn:
+          type:
+            - string
+            - 'null'
+        region:
+          type:
+            - string
+            - 'null'
       required:
         - scheme
         - host
         - database
         - username
         - password_masked
+        - role_arn
+        - region
     KafkaDestinationConfigView:
       type: object
       properties:
