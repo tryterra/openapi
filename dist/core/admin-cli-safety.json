@@ -7,6 +7,17 @@
     "scopes": [],
     "sensitive": false
   },
+  "backfillDestination": {
+    "confirmation_reason": "Writes connections and past data into the customer's own database, up to 200 a call.",
+    "dangerous": false,
+    "dry_run": true,
+    "method": "post",
+    "scopes": [
+      "destinations:write",
+      "events:write"
+    ],
+    "sensitive": false
+  },
   "batchCreateDestinations": {
     "confirmation_reason": null,
     "dangerous": false,

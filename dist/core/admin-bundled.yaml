@@ -1,7 +1,7 @@
 openapi: 3.2.0
 info:
   title: Terra Admin API
-  version: 2026.12.16
+  version: 2026.12.16.1
   license:
     name: Apache-2.0
     url: https://github.com/tryterra/openapi/blob/master/LICENSE
@@ -3387,6 +3387,90 @@ paths:
           $ref: '#/components/responses/Conflict'
         '429':
           $ref: '#/components/responses/RateLimited'
+  /environments/{dev_id}/unified-api/destinations/{destination_id}/backfill:
+    post:
+      operationId: backfillDestination
+      tags:
+        - destinations
+      summary: Backfill a schema_version 2 SQL destination
+      description: |-
+        Fills a SQL destination on `schema_version` 2 with history, one page per call. Answers `202` once the page is queued.
+
+        - The first pages seed `terra_connections` with every connection the environment has, oldest first, so the rows that follow have users to join to. An active connection is seeded `active`, an inactive one `deauth`. Terra doesn't store whether a connection is failing, so a failing one is seeded `active` and becomes `error` at its next daily `connection_error`. `seeded` counts them.
+        - The next pages send the environment's past data events (sleep, activity, body, daily, nutrition, menstruation) in the window, oldest first. `sent` counts them. A page whose connections run out fills the rest of its `limit` with events.
+        - Page through: send each response's `next_cursor` until `has_more` is false. A page answers once everything in it is queued.
+        - Every write is an upsert, and an older event never replaces a newer row, so a page sent twice changes nothing.
+        - Only stored payloads can be sent; one retention has deleted counts as `expired`.
+        - A destination that is not SQL is a 400. One on `schema_version` 1, or inactive, is a 422: on version 1 each sent entry would add a second `payload_url` row. To move a version-1 destination over, create a version-2 destination for the same database and backfill that one.
+        - The environment needs the Unified API (403 without it). A 500 or 503 returns no cursor: send the same request again.
+        - A `?dry_run=true` preview reads the page and queues nothing.
+      security:
+        - adminToken:
+            - destinations:write
+            - events:write
+      parameters:
+        - $ref: '#/components/parameters/DevId'
+        - name: destination_id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: The SQL destination to backfill, by the id its creation returned.
+        - $ref: '#/components/parameters/DryRun'
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DestinationBackfillRequest'
+      responses:
+        '200':
+          description: DryRunResult when ?dry_run=true. The page has been read and nothing is queued.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DryRunResult'
+              example:
+                dry_run: true
+                would: resend
+                preview:
+                  id: '1937255512398764032'
+                  would_seed: 0
+                  would_send: 98
+                  expired: 2
+                  skipped: 0
+                  has_more: true
+                  next_cursor: eyJhdCI6MTc2NTM2MDAwMDAwMCwiaWQiOiI3ZDJmIn0
+        '202':
+          description: The page was queued.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DestinationBackfillPage'
+              example:
+                seeded: 0
+                sent: 98
+                expired: 2
+                skipped: 0
+                has_more: true
+                next_cursor: eyJhdCI6MTc2NTM2MDAwMDAwMCwiaWQiOiI3ZDJmIn0
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
   /environments/{dev_id}/unified-api/destinations/supabase/oauth:
     post:
       operationId: startSupabaseOauth
@@ -11076,6 +11160,65 @@ components:
       required:
         - id
         - signing_secret
+    DestinationBackfillRequest:
+      type: object
+      description: One page of a schema_version 2 SQL destination's backfill.
+      properties:
+        since:
+          type: string
+          description: Start of the window, RFC 3339. Required. Events are backfilled oldest first.
+        until:
+          type: string
+          description: End of the window, RFC 3339. Omitted is now.
+        cursor:
+          type: string
+          description: The `next_cursor` of the previous page. Omitted starts at `since`. The cursor keeps the first page's `since` and `until`, so a backfill without `until` stops at the time it started.
+        limit:
+          type: integer
+          description: Connections and events to send in this page. Omitted is 100; above 200 is read as 200.
+          minimum: -2147483648
+          maximum: 2147483647
+      required:
+        - since
+    DestinationBackfillPage:
+      type: object
+      description: What one backfill page sent.
+      properties:
+        seeded:
+          type: integer
+          description: Connections queued for `terra_connections`. The first pages seed them all, before any event. A connection whose lifecycle event the destination's event types refuse is skipped instead, as its live lifecycle events are.
+          minimum: -2147483648
+          maximum: 2147483647
+        sent:
+          type: integer
+          description: Events queued for delivery to the destination's typed tables.
+          minimum: -2147483648
+          maximum: 2147483647
+        expired:
+          type: integer
+          description: Events whose stored payload retention has already deleted, so they cannot be sent.
+          minimum: -2147483648
+          maximum: 2147483647
+        skipped:
+          type: integer
+          description: 'Connections and events that can never be sent: an unreadable payload, a type without a typed table or that the destination does not accept, or a user with no connection left.'
+          minimum: -2147483648
+          maximum: 2147483647
+        has_more:
+          type: boolean
+          description: Whether the window holds more events; send `next_cursor` to continue.
+        next_cursor:
+          type:
+            - string
+            - 'null'
+          description: The cursor for the next page, or null on the last.
+      required:
+        - seeded
+        - sent
+        - expired
+        - skipped
+        - has_more
+        - next_cursor
     DevDetail:
       type: object
       properties:
