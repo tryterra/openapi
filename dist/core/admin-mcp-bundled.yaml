@@ -1,7 +1,7 @@
 openapi: 3.2.0
 info:
   title: Terra Admin API
-  version: 2026.12.11.2
+  version: 2026.12.16
   license:
     name: Apache-2.0
     url: https://github.com/tryterra/openapi/blob/master/LICENSE
@@ -19183,6 +19183,9 @@ components:
           - string
           - integer
           - object
+          - array
+          description: The JSON type the field takes. An `array` field is a list of strings, each one
+            of `enum`.
         required:
           type: boolean
           description: Needed for the destination to deliver. A draft saved inactive may leave it unset.
@@ -19193,7 +19196,8 @@ components:
           type:
           - array
           - 'null'
-          description: The values the field accepts, or null when it is free text.
+          description: The values the field accepts (for an `array` field, the values its items take),
+            or null when it is free text.
           items:
             type: string
       required:
@@ -19559,6 +19563,29 @@ components:
           - string
           - 'null'
           description: Write-only.
+        schema_version:
+          type: number
+          enum:
+          - 1
+          - 2
+          description: 'The tables Terra writes, fixed when the destination is created. `2` (the default
+            for a new destination) writes each data type to its own table with a column per field (`terra_sleep`,
+            `terra_activity`, …), created and extended by Terra as the schema grows, plus `terra_connections`
+            with each user''s connection status and `terra_samples`. `1` writes one row per payload with
+            a `payload_url` to download it from (`terra_users`, `terra_data_payloads`, `terra_other_payloads`).
+            A PATCH can''t change it: to move a version-1 destination over, create a version-2 one for
+            the same database, backfill it, then delete the old one. The two versions write different
+            tables, so both can run on one database while you check.'
+        sample_types:
+          type:
+          - array
+          - 'null'
+          description: Sample series to write to the `terra_samples` table, one row per reading, e.g.
+            `heart_rate`, `position`, `hypnogram`. Needs `schema_version` 2. On create, omitted or null
+            writes no samples. On PATCH, omitted keeps the current picks and null clears them. GET unified-api/destination-types
+            lists every sample type.
+          items:
+            type: string
       additionalProperties: false
     AzureblobDestinationConfig:
       type: object
@@ -19829,6 +19856,19 @@ components:
           type:
           - string
           - 'null'
+        schema_version:
+          type: number
+          enum:
+          - 1
+          - 2
+          description: 'The pinned schema version: `1` for a destination created before versions existed.'
+        sample_types:
+          type:
+          - array
+          - 'null'
+          description: The picked sample types, or null when none are.
+          items:
+            type: string
       required:
       - scheme
       - host
@@ -19836,6 +19876,8 @@ components:
       - database
       - username
       - password_masked
+      - schema_version
+      - sample_types
     AzureblobDestinationConfigView:
       type: object
       properties:
