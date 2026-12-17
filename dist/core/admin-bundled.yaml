@@ -1,7 +1,7 @@
 openapi: 3.2.0
 info:
   title: Terra Admin API
-  version: 2026.12.17.2
+  version: 2026.12.17.3
   license:
     name: Apache-2.0
     url: https://github.com/tryterra/openapi/blob/master/LICENSE
@@ -17629,10 +17629,23 @@ components:
             - string
             - 'null'
           description: Where the test taker books the visit. null once it is booked or when the supplier gives none.
+        lab_code:
+          type:
+            - string
+            - 'null'
+          description: The clinic of an appointment booked through the API, else null.
+        starts_at:
+          type:
+            - string
+            - 'null'
+          format: date-time
+          description: When that appointment starts, else null.
       required:
         - type
         - status
         - scheduling_url
+        - lab_code
+        - starts_at
     VantageOrderItemDetail:
       type: object
       properties:

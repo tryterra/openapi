@@ -25,7 +25,7 @@ info:
     - Terra's edge refuses credentials in the platform Problem format (`application/problem+json`, schema `Refusal`), in every version: 401 with code `unauthorized`, 403 with `scope_missing` or `audience_restricted`, and 503 with `authorization_unavailable`. Branch on `code`.
     - Vantage itself still answers in `application/json` (schema `ProblemDetail`) while the edge cannot check credentials, when your account's pinned version cannot be read, and for a scope an operation needs beyond the one its HTTP method implies, so choose the schema by `Content-Type`.
   title: Terra Vantage API
-  version: 2026.12.17
+  version: 2026.12.17.1
 servers:
   - url: https://vantage.tryterra.co
 tags:
@@ -2309,7 +2309,7 @@ paths:
       summary: List nearby lab draw sites
       tags:
         - labs
-      description: Lists Patient Service Centers (lab draw sites) near a US zip code, to choose from when placing a `GO_TO_LAB` order.
+      description: 'Lists the lab draw sites nearest a postal code, nearest first, to choose from when placing a `GO_TO_LAB` order. A lab''s `appointments` says how the test taker gets seen there: `walk_in`, or `bookable`, where you book a slot from `GET /api/v1/labs/{labCode}/slots`.'
       x-required-token-scope: vantage:read
       security:
         - BasicAuth: []
@@ -2317,10 +2317,29 @@ paths:
           DevIDHeader: []
       parameters:
         - $ref: '#/components/parameters/ApiVersion'
+        - name: country
+          in: query
+          required: false
+          description: ISO 3166-1 alpha-2 country of the labs. Defaults to `US`. New countries may be added.
+          schema:
+            type: string
+            enum:
+              - US
+              - GB
+            default: US
+            example: GB
+        - name: postal_code
+          in: query
+          required: false
+          description: 'The postal code to measure `distance` from: a 5-digit US zip code (optionally with its 4-digit suffix), or a UK postcode. Required; `zip_code` is accepted in its place.'
+          schema:
+            type: string
+            example: BT29 4QY
         - name: zip_code
           in: query
-          required: true
-          description: A 5-digit US zip code, optionally with its 4-digit suffix.
+          required: false
+          deprecated: true
+          description: The older name of `postal_code`, still accepted.
           schema:
             type: string
             example: '10001'
@@ -2342,7 +2361,7 @@ paths:
               $ref: '#/components/headers/ApiVersion'
             X-Request-Id:
               $ref: '#/components/headers/RequestId'
-          description: Missing or invalid zip code. An unsupported `X-Terra-Version` also returns 400 with code `invalid_api_version`.
+          description: Missing or invalid postal code, or a country with no labs. An unsupported `X-Terra-Version` also returns 400 with code `invalid_api_version`.
           content:
             application/json:
               schema:
@@ -2375,6 +2394,670 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/Refusal'
+        '500':
+          headers:
+            X-Terra-Version:
+              $ref: '#/components/headers/ApiVersion'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '503':
+          headers:
+            X-Terra-Version:
+              $ref: '#/components/headers/ApiVersion'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          description: Current authorization is unavailable; retry after the dependency recovers.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Refusal'
+  /api/v1/labs/{labCode}/slots:
+    get:
+      operationId: listLabSlots
+      summary: List a clinic's free appointment slots
+      tags:
+        - labs
+      description: Lists free appointment slots at a lab whose `appointments` is `bookable`, earliest first, to book with `POST /api/v1/orders/{orderID}/items/{itemID}/appointment`. Times are UTC; `time_zone` is the lab's, for showing them in local time.
+      x-required-token-scope: vantage:read
+      security:
+        - BasicAuth: []
+        - DataBearer: []
+          DevIDHeader: []
+      parameters:
+        - $ref: '#/components/parameters/ApiVersion'
+        - name: labCode
+          in: path
+          required: true
+          schema:
+            type: string
+            example: '30'
+          description: The clinic's `code`.
+        - name: from
+          in: query
+          required: false
+          description: Earliest slot start to list, RFC 3339. Defaults to now.
+          schema:
+            type: string
+            format: date-time
+            example: '2026-12-15T00:00:00Z'
+        - name: to
+          in: query
+          required: false
+          description: List only slots starting before this time, RFC 3339. Must be after `from`. Defaults to no limit.
+          schema:
+            type: string
+            format: date-time
+            example: '2026-12-16T00:00:00Z'
+      responses:
+        '200':
+          headers:
+            X-Terra-Version:
+              $ref: '#/components/headers/ApiVersion'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          description: Free slots
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListSlotsResponse'
+        '400':
+          headers:
+            X-Terra-Version:
+              $ref: '#/components/headers/ApiVersion'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          description: Invalid `from` or `to`, or clinic appointments aren't available. An unsupported `X-Terra-Version` also returns 400 with code `invalid_api_version`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '401':
+          headers:
+            X-Terra-Version:
+              $ref: '#/components/headers/ApiVersion'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          description: Missing or invalid credentials
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Refusal'
+        '403':
+          headers:
+            X-Terra-Version:
+              $ref: '#/components/headers/ApiVersion'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          description: The credential lacks the scope this operation requires (code `scope_missing`) or is not granted for this dev-id (code `audience_restricted`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Refusal'
+        '404':
+          headers:
+            X-Terra-Version:
+              $ref: '#/components/headers/ApiVersion'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          description: No clinic has this code.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '500':
+          headers:
+            X-Terra-Version:
+              $ref: '#/components/headers/ApiVersion'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '503':
+          headers:
+            X-Terra-Version:
+              $ref: '#/components/headers/ApiVersion'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          description: Current authorization is unavailable; retry after the dependency recovers.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Refusal'
+  /api/v1/orders/{orderID}/items/{itemID}/appointment:
+    get:
+      operationId: getAppointment
+      summary: Get an order item's clinic appointment
+      tags:
+        - orders
+      description: Returns the item's clinic appointment, booked or cancelled.
+      x-required-token-scope: vantage:read
+      security:
+        - BasicAuth: []
+        - DataBearer: []
+          DevIDHeader: []
+      parameters:
+        - $ref: '#/components/parameters/ApiVersion'
+        - name: orderID
+          in: path
+          required: true
+          schema:
+            type: string
+            example: '333410942627700736'
+          description: The order's `order_id`.
+        - name: itemID
+          in: path
+          required: true
+          schema:
+            type: string
+            example: '333410942627700737'
+          description: The order item's `order_item_id`.
+      responses:
+        '200':
+          headers:
+            X-Terra-Version:
+              $ref: '#/components/headers/ApiVersion'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          description: The appointment
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrderItemCollectionVisit'
+        '400':
+          headers:
+            X-Terra-Version:
+              $ref: '#/components/headers/ApiVersion'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          description: The item can't have a clinic appointment, or the request is invalid. An unsupported `X-Terra-Version` also returns 400 with code `invalid_api_version`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '401':
+          headers:
+            X-Terra-Version:
+              $ref: '#/components/headers/ApiVersion'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          description: Missing or invalid credentials
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Refusal'
+        '403':
+          headers:
+            X-Terra-Version:
+              $ref: '#/components/headers/ApiVersion'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          description: The credential lacks the scope this operation requires (code `scope_missing`) or is not granted for this dev-id (code `audience_restricted`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Refusal'
+        '404':
+          headers:
+            X-Terra-Version:
+              $ref: '#/components/headers/ApiVersion'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          description: No such order or order item, or the item has no appointment.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '500':
+          headers:
+            X-Terra-Version:
+              $ref: '#/components/headers/ApiVersion'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '503':
+          headers:
+            X-Terra-Version:
+              $ref: '#/components/headers/ApiVersion'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          description: Current authorization is unavailable; retry after the dependency recovers.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Refusal'
+    post:
+      operationId: bookAppointment
+      summary: Book a clinic appointment for an order item
+      tags:
+        - orders
+      description: |-
+        Books a slot from `GET /api/v1/labs/{labCode}/slots` for a `GO_TO_LAB` order item whose lab has `appointments: bookable`. The clinic contacts the recipient with the order's email and phone number, and needs their home address, which this request carries and Terra does not store.
+
+        - The item's `collection_visit` becomes `booked`, and its `appointment` says where and when.
+        - To move the appointment, use `PUT`; to cancel it, `DELETE`.
+      x-required-token-scope: vantage:write
+      security:
+        - BasicAuth: []
+        - DataBearer: []
+          DevIDHeader: []
+      parameters:
+        - $ref: '#/components/parameters/ApiVersion'
+        - name: orderID
+          in: path
+          required: true
+          schema:
+            type: string
+            example: '333410942627700736'
+          description: The order's `order_id`.
+        - name: itemID
+          in: path
+          required: true
+          schema:
+            type: string
+            example: '333410942627700737'
+          description: The order item's `order_item_id`.
+        - name: Idempotency-Key
+          in: header
+          required: false
+          description: 'Optional idempotency key, as on `POST /api/v1/orders`. Replaying the same key with the same body for the same item returns the item''s appointment as it stands now, rescheduled or cancelled since or not, with 200 and without booking again. The same key with a different body or for another item returns 409 with code `idempotency_key_reused`, and a key whose request failed after the clinic may have booked returns 409: retry with a new key. A key longer than 255 characters returns 400 with code `idempotency_key_too_long`.'
+          schema:
+            type: string
+            maxLength: 255
+            example: 7f2c1a9e-booking-1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AppointmentRequest'
+      responses:
+        '200':
+          headers:
+            X-Terra-Version:
+              $ref: '#/components/headers/ApiVersion'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          description: 'Idempotent replay: the Idempotency-Key and body match an earlier booking request for this item, whose appointment is returned as it stands now.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrderItemCollectionVisit'
+        '201':
+          headers:
+            X-Terra-Version:
+              $ref: '#/components/headers/ApiVersion'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          description: The booked appointment
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrderItemCollectionVisit'
+        '400':
+          headers:
+            X-Terra-Version:
+              $ref: '#/components/headers/ApiVersion'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          description: The item can't have a clinic appointment, or the request is invalid. An unsupported `X-Terra-Version` also returns 400 with code `invalid_api_version`. A `slot_id` that `GET /api/v1/labs/{labCode}/slots` did not return also returns 400.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '401':
+          headers:
+            X-Terra-Version:
+              $ref: '#/components/headers/ApiVersion'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          description: Missing or invalid credentials
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Refusal'
+        '403':
+          headers:
+            X-Terra-Version:
+              $ref: '#/components/headers/ApiVersion'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          description: The credential lacks the scope this operation requires (code `scope_missing`) or is not granted for this dev-id (code `audience_restricted`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Refusal'
+        '404':
+          headers:
+            X-Terra-Version:
+              $ref: '#/components/headers/ApiVersion'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          description: No such order or order item.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '409':
+          headers:
+            X-Terra-Version:
+              $ref: '#/components/headers/ApiVersion'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+            Retry-After:
+              description: Seconds until the change in progress has finished.
+              schema:
+                type: integer
+                example: 60
+          description: 'Code `appointment_exists`: the item already has a booked appointment. Code `booking_in_progress`: another change to it is running; retry after `Retry-After`. Code `slot_unavailable`: the slot was taken; list slots again and pick another. Code `idempotency_key_reused`: the key was used with a different body.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '500':
+          headers:
+            X-Terra-Version:
+              $ref: '#/components/headers/ApiVersion'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '503':
+          headers:
+            X-Terra-Version:
+              $ref: '#/components/headers/ApiVersion'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          description: Current authorization is unavailable; retry after the dependency recovers.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Refusal'
+    put:
+      operationId: rescheduleAppointment
+      summary: Move an order item's clinic appointment to another slot
+      tags:
+        - orders
+      description: Moves the item's booked appointment to another slot. The new slot is booked before the old one is cancelled, so if booking fails the old appointment stays as it was. Sending the slot the item is already booked into changes nothing.
+      x-required-token-scope: vantage:write
+      security:
+        - BasicAuth: []
+        - DataBearer: []
+          DevIDHeader: []
+      parameters:
+        - $ref: '#/components/parameters/ApiVersion'
+        - name: orderID
+          in: path
+          required: true
+          schema:
+            type: string
+            example: '333410942627700736'
+          description: The order's `order_id`.
+        - name: itemID
+          in: path
+          required: true
+          schema:
+            type: string
+            example: '333410942627700737'
+          description: The order item's `order_item_id`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AppointmentRequest'
+      responses:
+        '200':
+          headers:
+            X-Terra-Version:
+              $ref: '#/components/headers/ApiVersion'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          description: The moved appointment
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrderItemCollectionVisit'
+        '400':
+          headers:
+            X-Terra-Version:
+              $ref: '#/components/headers/ApiVersion'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          description: The item can't have a clinic appointment, or the request is invalid. An unsupported `X-Terra-Version` also returns 400 with code `invalid_api_version`. A `slot_id` that `GET /api/v1/labs/{labCode}/slots` did not return also returns 400.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '401':
+          headers:
+            X-Terra-Version:
+              $ref: '#/components/headers/ApiVersion'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          description: Missing or invalid credentials
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Refusal'
+        '403':
+          headers:
+            X-Terra-Version:
+              $ref: '#/components/headers/ApiVersion'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          description: The credential lacks the scope this operation requires (code `scope_missing`) or is not granted for this dev-id (code `audience_restricted`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Refusal'
+        '404':
+          headers:
+            X-Terra-Version:
+              $ref: '#/components/headers/ApiVersion'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          description: No such order or order item, or the item has no booked appointment.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '409':
+          headers:
+            X-Terra-Version:
+              $ref: '#/components/headers/ApiVersion'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+            Retry-After:
+              description: Seconds until the change in progress has finished.
+              schema:
+                type: integer
+                example: 60
+          description: 'Code `booking_in_progress`: another change to the appointment is running; retry after `Retry-After`. Code `slot_unavailable`: the new slot was taken; the old appointment is unchanged.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '500':
+          headers:
+            X-Terra-Version:
+              $ref: '#/components/headers/ApiVersion'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '503':
+          headers:
+            X-Terra-Version:
+              $ref: '#/components/headers/ApiVersion'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          description: Current authorization is unavailable; retry after the dependency recovers.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Refusal'
+    delete:
+      operationId: cancelAppointment
+      summary: Cancel an order item's clinic appointment
+      tags:
+        - orders
+      description: Cancels the item's clinic appointment and frees the slot. The item's `collection_visit` becomes `cancelled`; book again to choose another slot. Cancelling an appointment that is already cancelled returns it unchanged.
+      x-required-token-scope: vantage:write
+      security:
+        - BasicAuth: []
+        - DataBearer: []
+          DevIDHeader: []
+      parameters:
+        - $ref: '#/components/parameters/ApiVersion'
+        - name: orderID
+          in: path
+          required: true
+          schema:
+            type: string
+            example: '333410942627700736'
+          description: The order's `order_id`.
+        - name: itemID
+          in: path
+          required: true
+          schema:
+            type: string
+            example: '333410942627700737'
+          description: The order item's `order_item_id`.
+      responses:
+        '200':
+          headers:
+            X-Terra-Version:
+              $ref: '#/components/headers/ApiVersion'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          description: The cancelled appointment
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrderItemCollectionVisit'
+        '400':
+          headers:
+            X-Terra-Version:
+              $ref: '#/components/headers/ApiVersion'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          description: The item can't have a clinic appointment, or the request is invalid. An unsupported `X-Terra-Version` also returns 400 with code `invalid_api_version`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '401':
+          headers:
+            X-Terra-Version:
+              $ref: '#/components/headers/ApiVersion'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          description: Missing or invalid credentials
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Refusal'
+        '403':
+          headers:
+            X-Terra-Version:
+              $ref: '#/components/headers/ApiVersion'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          description: The credential lacks the scope this operation requires (code `scope_missing`) or is not granted for this dev-id (code `audience_restricted`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Refusal'
+        '404':
+          headers:
+            X-Terra-Version:
+              $ref: '#/components/headers/ApiVersion'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          description: No such order or order item, or the item has no appointment.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '409':
+          headers:
+            X-Terra-Version:
+              $ref: '#/components/headers/ApiVersion'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+            Retry-After:
+              description: Seconds until the change in progress has finished.
+              schema:
+                type: integer
+                example: 60
+          description: 'Code `booking_in_progress`: another change to the appointment is running; retry after `Retry-After`.'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
         '500':
           headers:
             X-Terra-Version:
@@ -4012,21 +4695,29 @@ components:
             - requested
             - booking_failed
             - awaiting_clinic_invite
+            - booked
+            - cancelled
           x-enum-varnames:
             - CollectionVisitStatus_BOOKING
             - CollectionVisitStatus_REQUESTED
             - CollectionVisitStatus_BOOKING_FAILED
             - CollectionVisitStatus_AWAITING_CLINIC_INVITE
+            - CollectionVisitStatus_BOOKED
+            - CollectionVisitStatus_CANCELLED
           x-enum-descriptions:
             - The order is placed and the visit is being requested. Read the order again for the outcome; retrying the create with the same Idempotency-Key resumes a request that was interrupted.
             - The visit is requested. The test-taker picks a slot through `scheduling_url`, which the provider can issue shortly after the order is created - read the order again if it is absent; the provider also contacts them on the recipient's phone number.
             - The kit is ordered but the visit could not be requested. Terra support arranges it; nothing is needed from you.
             - The kit is ordered and Terra support is asking the supplier to email the test-taker an invite to book a clinic draw.
+            - You booked a clinic appointment; `appointment` says where and when.
+            - The appointment was cancelled. Book again to choose another slot.
           example: requested
         scheduling_url:
           type: string
           description: Where the test-taker books the visit slot. Present once the provider has issued it, which can be shortly after the order is created; reading the order fetches it if it is still missing. Pass it on to the test-taker.
           example: https://provider.example.com/schedule/abc123
+        appointment:
+          $ref: '#/components/schemas/Appointment'
     CreateOrderResponse:
       description: Response containing the created order details including tracking information
       type: object
@@ -4690,7 +5381,7 @@ components:
         - CollectionVisit_CLINIC
       x-enum-descriptions:
         - 'A phlebotomist visits the order''s shipping address to draw the sample. Order with collection_type AT_HOME and the test-taker''s phone number on the recipient: it must be a valid UK or Isle of Man number (a Guernsey or Jersey number is refused with 400, tag `home_visit_phone`), as the provider contacts them on it. The order item''s `collection_visit` says how booking the visit stands.'
-        - 'A draw at one of the supplier''s clinics. Order with collection_type GO_TO_LAB and both addresses: the kit is posted to shipping_address for the test-taker to take along, and requested_lab_address says where they want the clinic. The supplier emails the test-taker an invite to book; the order item''s `collection_visit` says how that stands.'
+        - 'A draw at one of the supplier''s clinics. Order with collection_type GO_TO_LAB and both addresses: the kit is posted to shipping_address for the test-taker to take along, and requested_lab_address says where they want the clinic. Depending on the test, either the supplier emails the test-taker an invite to book (`collection_visit` `awaiting_clinic_invite`), or you book a slot at a lab whose `appointments` is `bookable` with `POST /api/v1/orders/{orderID}/items/{itemID}/appointment`. The order item''s `collection_visit` says how it stands.'
       example: home_phlebotomy
     DNAReport:
       type: string
@@ -5277,6 +5968,123 @@ components:
           example: '100041'
         name:
           type: string
+    ListSlotsResponse:
+      type: object
+      required:
+        - slots
+      properties:
+        slots:
+          type: array
+          items:
+            $ref: '#/components/schemas/ClinicSlot'
+    ClinicSlot:
+      description: A free appointment slot at a lab.
+      type: object
+      required:
+        - id
+        - starts_at
+        - ends_at
+        - time_zone
+      properties:
+        id:
+          type: string
+          description: Opaque; pass it as `slot_id` to book.
+          example: MzB8c2xvdC1yb29tMzMtMjAyNi0xMi0xNVQwOTowMC1zdGFmZjE5fDIwMjYtMTItMTVUMDk6MDA6MDBa
+        starts_at:
+          type: string
+          format: date-time
+          description: UTC.
+          example: '2026-12-15T09:00:00Z'
+        ends_at:
+          type: string
+          format: date-time
+          description: UTC. Estimated from the lab's slot spacing; the lab sets the real length.
+          example: '2026-12-15T09:10:00Z'
+        time_zone:
+          type: string
+          description: The lab's IANA time zone.
+          example: Europe/London
+    AppointmentRequest:
+      type: object
+      required:
+        - slot_id
+        - address
+      properties:
+        slot_id:
+          type: string
+          description: A slot's `id` from `GET /api/v1/labs/{labCode}/slots`.
+          example: MzB8c2xvdC1yb29tMzMtMjAyNi0xMi0xNVQwOTowMC1zdGFmZjE5fDIwMjYtMTItMTVUMDk6MDA6MDBa
+        address:
+          $ref: '#/components/schemas/AppointmentAddress'
+    AppointmentAddress:
+      description: The test taker's UK home address, which the clinic requires. Terra passes it on and does not store it.
+      type: object
+      required:
+        - address_line_1
+        - city
+        - postal_code
+      properties:
+        address_line_1:
+          type: string
+          minLength: 1
+          maxLength: 100
+          example: 10 Main Street
+        address_line_2:
+          type: string
+          maxLength: 100
+          example: Flat 2
+        city:
+          type: string
+          minLength: 1
+          maxLength: 50
+          example: Belfast
+        postal_code:
+          type: string
+          minLength: 1
+          maxLength: 10
+          example: BT1 1AA
+    Appointment:
+      description: A booked clinic slot.
+      type: object
+      required:
+        - slot_id
+        - starts_at
+        - ends_at
+        - time_zone
+        - lab
+      properties:
+        slot_id:
+          type: string
+          example: MzB8c2xvdC1yb29tMzMtMjAyNi0xMi0xNVQwOTowMC1zdGFmZjE5fDIwMjYtMTItMTVUMDk6MDA6MDBa
+        starts_at:
+          type: string
+          format: date-time
+          description: UTC.
+          example: '2026-12-15T09:00:00Z'
+        ends_at:
+          type: string
+          format: date-time
+          description: UTC. Estimated; the lab sets the real length.
+          example: '2026-12-15T09:10:00Z'
+        time_zone:
+          type: string
+          description: The lab's IANA time zone.
+          example: Europe/London
+        lab:
+          type: object
+          required:
+            - code
+            - name
+            - address
+          properties:
+            code:
+              type: string
+              example: '30'
+            name:
+              type: string
+              example: Crumlin
+            address:
+              $ref: '#/components/schemas/AddressDTO'
     ListLabsResponse:
       type: object
       required:
@@ -5328,7 +6136,15 @@ components:
           description: Whether online scheduling is open.
         distance:
           type: number
-          description: Miles from the requested zip.
+          description: Miles from the requested postal code.
+        appointments:
+          type: string
+          description: 'How the test taker is seen: `walk_in`, or `bookable`, where you book a slot through the API. New values may be added; treat an unknown one as `walk_in`.'
+          example: bookable
+        time_zone:
+          type: string
+          description: The lab's IANA time zone, when known.
+          example: Europe/London
     OverviewResponse:
       type: object
       required:
