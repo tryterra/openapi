@@ -1,7 +1,7 @@
 openapi: 3.2.0
 info:
   title: Terra Admin API
-  version: 2026.12.17
+  version: 2026.12.17.1
   license:
     name: Apache-2.0
     url: https://github.com/tryterra/openapi/blob/master/LICENSE
@@ -8216,6 +8216,66 @@ paths:
           $ref: '#/components/responses/InternalError'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
+  /environments/{dev_id}/vantage/orders/{order_id}/items/{order_item_id}/requisition:
+    get:
+      operationId: getVantageRequisition
+      tags:
+        - vantage
+      summary: Fetch a Vantage lab visit requisition
+      description: |-
+        Returns the requisition PDF of a `GO_TO_LAB` order item, the same file Vantage's `GET /orders/{order_id}/items/{order_item_id}/requisition` serves, base64-encoded in `content_base64`.
+
+        - A `GO_TO_LAB` order has exactly one item, so this is the order's one requisition, made out to its recipient.
+        - It names the test-taker, so besides `payloads:read` it takes the order read's access.
+        - The file is fetched from the lab on each call.
+        - It is a 409 `not_ready` until physician approval completes (the `order_item.collection_ready` webhook), and a 404 `requisition_not_issued` when none will ever be issued: the item is not `GO_TO_LAB`, or the order is cancelled.
+        - A 503 means the lab could not return it right now; retry.
+      security:
+        - adminToken:
+            - payloads:read
+      parameters:
+        - $ref: '#/components/parameters/DevId'
+        - name: order_id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: The order the item belongs to. An id this environment's orders do not include is a 404.
+        - name: order_item_id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: The GO_TO_LAB order item whose requisition to read.
+      responses:
+        '200':
+          description: The requisition PDF.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VantageRequisition'
+              example:
+                order_id: '333410942627700736'
+                order_item_id: '333410942627700737'
+                filename: requisition-333410942627700737.pdf
+                content_type: application/pdf
+                content_base64: JVBERi0xLjcK
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
   /environments/{dev_id}/vantage/orders/{order_id}/simulate:
     post:
       operationId: simulateVantageOrder
@@ -12780,6 +12840,7 @@ components:
             - precondition_failed
             - provider_credentials_rejected
             - rate_limited
+            - requisition_not_issued
             - rotation_conflict
             - rotation_expired
             - scope_missing
@@ -15268,6 +15329,30 @@ components:
         - order.completed
         - order.cancelled
       description: A Vantage order's status, as its webhooks and Vantage's API spell it, in lifecycle order.
+    VantageRequisition:
+      type: object
+      description: A GO_TO_LAB order item's requisition PDF, base64-encoded because admin responses are JSON.
+      properties:
+        order_id:
+          type: string
+        order_item_id:
+          type: string
+        filename:
+          type: string
+          description: requisition-{order_item_id}.pdf
+        content_type:
+          type: string
+          enum:
+            - application/pdf
+        content_base64:
+          type: string
+          description: The PDF, standard base64. It names the test-taker.
+      required:
+        - order_id
+        - order_item_id
+        - filename
+        - content_type
+        - content_base64
     VantageResult:
       type: object
       description: 'One Vantage result: an order item''s lab work. There is one per order item. Production and sandbox are separate Vantage deployments with their own results.'

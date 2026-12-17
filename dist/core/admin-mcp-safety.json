@@ -516,6 +516,16 @@
     ],
     "sensitive": true
   },
+  "getVantageRequisition": {
+    "confirmation_reason": null,
+    "dangerous": false,
+    "dry_run": false,
+    "method": "get",
+    "scopes": [
+      "payloads:read"
+    ],
+    "sensitive": true
+  },
   "getVantageResult": {
     "confirmation_reason": null,
     "dangerous": false,

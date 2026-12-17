@@ -25,7 +25,7 @@ info:
     - Terra's edge refuses credentials in the platform Problem format (`application/problem+json`, schema `Refusal`), in every version: 401 with code `unauthorized`, 403 with `scope_missing` or `audience_restricted`, and 503 with `authorization_unavailable`. Branch on `code`.
     - Vantage itself still answers in `application/json` (schema `ProblemDetail`) while the edge cannot check credentials, when your account's pinned version cannot be read, and for a scope an operation needs beyond the one its HTTP method implies, so choose the schema by `Content-Type`.
   title: Terra Vantage API
-  version: 2026.12.08
+  version: 2026.12.17
 servers:
   - url: https://vantage.tryterra.co
 tags:
@@ -976,6 +976,198 @@ paths:
             X-Request-Id:
               $ref: '#/components/headers/RequestId'
           description: Current authorization is unavailable; retry after the dependency recovers.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Refusal'
+  /api/v1/orders/{orderID}/items/{orderItemID}/requisition:
+    get:
+      operationId: getOrderItemRequisition
+      summary: Download a lab visit requisition
+      tags:
+        - orders
+      description: |-
+        Returns the requisition PDF for a `GO_TO_LAB` order item: the Quest lab order the test-taker can show at the draw site. A `GO_TO_LAB` order has exactly one item, so there is one requisition per order, made out to the order's recipient.
+
+        - It is issued once physician approval completes, when `order_item.collection_ready` is sent. Before then this is a 409 `requisition-not-ready`.
+        - A 404 `requisition-not-issued` means none will ever be issued (not a `GO_TO_LAB` item, or the order is cancelled), so stop retrying.
+        - The file is fetched from the lab on each call and not cached (`Cache-Control: no-store`). Save or forward the bytes you receive.
+        - Read the body as bytes, not JSON: e.g. `await res.arrayBuffer()` in TypeScript, or `response.content` with Python `requests`. Errors are JSON problems; branch on their `type`.
+      parameters:
+        - $ref: '#/components/parameters/ApiVersion'
+        - name: orderID
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: ^[0-9]+$
+            example: '333410942627700736'
+          description: The order's `order_id`.
+        - name: orderItemID
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: ^[0-9]+$
+            example: '333410942627700737'
+          description: The order item's `order_item_id`.
+      x-required-token-scope: vantage:read
+      security:
+        - BasicAuth: []
+        - DataBearer: []
+          DevIDHeader: []
+      responses:
+        '200':
+          headers:
+            X-Terra-Version:
+              $ref: '#/components/headers/ApiVersion'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+            Content-Disposition:
+              description: '`attachment; filename="requisition-{orderItemID}.pdf"`'
+              schema:
+                type: string
+            Cache-Control:
+              description: '`no-store`'
+              schema:
+                type: string
+          description: The requisition PDF
+          content:
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+        '400':
+          headers:
+            X-Terra-Version:
+              $ref: '#/components/headers/ApiVersion'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          description: Invalid order or order item ID format. An unsupported `X-Terra-Version` also returns 400 with code `invalid_api_version`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '401':
+          headers:
+            X-Terra-Version:
+              $ref: '#/components/headers/ApiVersion'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          description: Unauthorized - invalid credentials
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthenticationError'
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Refusal'
+        '403':
+          headers:
+            X-Terra-Version:
+              $ref: '#/components/headers/ApiVersion'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          description: The credential lacks the scope this operation requires (code `scope_missing`) or is not granted for this dev-id (code `audience_restricted`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Refusal'
+        '404':
+          headers:
+            X-Terra-Version:
+              $ref: '#/components/headers/ApiVersion'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          description: |-
+            Branch on `type`:
+            - `.../errors/not-found-error`: no such order, or the item is not on it.
+            - `.../errors/requisition-not-issued`: no requisition will ever be issued for this item (not a `GO_TO_LAB` item, or the order is cancelled). Terminal: stop retrying.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - detail
+                  - instance
+                  - status
+                  - title
+                  - type
+                properties:
+                  detail:
+                    type: string
+                    example: The order is cancelled. No requisition will be issued for this order item.
+                  instance:
+                    type: string
+                    example: /api/v1/orders/333410942627700736/items/333410942627700737/requisition
+                  status:
+                    type: integer
+                    example: 404
+                  title:
+                    type: string
+                    example: Requisition Not Issued
+                  type:
+                    type: string
+                    enum:
+                      - https://docs.tryterra.co/vantage-api/errors/not-found-error
+                      - https://docs.tryterra.co/vantage-api/errors/requisition-not-issued
+        '409':
+          headers:
+            X-Terra-Version:
+              $ref: '#/components/headers/ApiVersion'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          description: The requisition is not issued yet (`type` `.../errors/requisition-not-ready`). Retry after `order_item.collection_ready`.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - detail
+                  - instance
+                  - status
+                  - title
+                  - type
+                properties:
+                  detail:
+                    type: string
+                    example: The requisition is issued once physician approval completes; retry after order_item.collection_ready.
+                  instance:
+                    type: string
+                    example: /api/v1/orders/333410942627700736/items/333410942627700737/requisition
+                  status:
+                    type: integer
+                    example: 409
+                  title:
+                    type: string
+                    example: Requisition Not Ready
+                  type:
+                    type: string
+                    const: https://docs.tryterra.co/vantage-api/errors/requisition-not-ready
+        '500':
+          headers:
+            X-Terra-Version:
+              $ref: '#/components/headers/ApiVersion'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetail'
+        '503':
+          headers:
+            X-Terra-Version:
+              $ref: '#/components/headers/ApiVersion'
+            X-Request-Id:
+              $ref: '#/components/headers/RequestId'
+          description: Temporary; retry with backoff. Either the lab could not return the requisition (code `supplier_unavailable`) or current authorization is unavailable (code `authorization_unavailable`).
           content:
             application/json:
               schema:
@@ -2739,7 +2931,7 @@ webhooks:
       security: []
       summary: Order item ready for collection
       description: |-
-        Sent when physician approval is complete and a Quest go-to-lab order item is ready for the patient to attend. This does not book an appointment or provide a requisition PDF.
+        Sent when physician approval is complete and a Quest go-to-lab order item is ready for the patient to attend. It does not book an appointment. The requisition PDF is now available from `GET /api/v1/orders/{orderID}/items/{orderItemID}/requisition`.
 
         Delivery requires explicit enablement by Terra for your customer account. Existing clients do not receive this event by default. The enablement applies to every environment belonging to the customer and is checked again for retries and resends.
 
