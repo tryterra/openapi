@@ -1,7 +1,7 @@
 openapi: 3.2.0
 info:
   title: Terra Admin API
-  version: 2026.12.17.1
+  version: 2026.12.17.2
   license:
     name: Apache-2.0
     url: https://github.com/tryterra/openapi/blob/master/LICENSE
@@ -3896,13 +3896,14 @@ paths:
         idempotentHint: true
       x-terra-confirmation-reason: Writes connections and past data into the customer's own database,
         up to 200 a call.
-      x-terra-help: Seed a schema_version 2 SQL destination's terra_connections, then send it past data
-        events, one page per call. Repeat with cursor until has_more is false. Use dry_run to count first.
+      x-terra-help: Seed a schema_version 2 SQL or Supabase destination's terra_connections, then send
+        it past data events, one page per call. Repeat with cursor until has_more is false. Use dry_run
+        to count first.
       tags:
       - destinations
-      summary: Backfill a schema_version 2 SQL destination
-      description: 'Fills a SQL destination on `schema_version` 2 with history, one page per call. Answers
-        `202` once the page is queued.
+      summary: Backfill a schema_version 2 SQL or Supabase destination
+      description: 'Fills a SQL or Supabase destination on `schema_version` 2 with history, one page per
+        call. Answers `202` once the page is queued.
 
 
         - The first pages seed `terra_connections` with every connection the environment has, oldest first,
@@ -3922,9 +3923,10 @@ paths:
 
         - Only stored payloads can be sent; one retention has deleted counts as `expired`.
 
-        - A destination that is not SQL is a 400. One on `schema_version` 1, or inactive, is a 422: on
-        version 1 each sent entry would add a second `payload_url` row. To move a version-1 destination
-        over, create a version-2 destination for the same database and backfill that one.
+        - A destination that is not SQL or Supabase is a 400. One on `schema_version` 1, or inactive,
+        is a 422: on version 1 each sent entry would add a second `payload_url` row. To move a version-1
+        SQL destination over, create a version-2 destination for the same database and backfill that one;
+        for Supabase, connect the project again from the dashboard, which adds a version-2 destination.
 
         - The environment needs the Unified API (403 without it). A 500 or 503 returns no cursor: send
         the same request again.
@@ -3942,7 +3944,7 @@ paths:
         required: true
         schema:
           type: string
-        description: The SQL destination to backfill, by the id its creation returned.
+        description: The SQL or Supabase destination to backfill, by the id its creation returned.
       - $ref: '#/components/parameters/DryRun'
       - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
@@ -19737,7 +19739,9 @@ components:
           type:
           - string
           - 'null'
-          description: The project's URL, e.g. https://abcd.supabase.co.
+          description: 'The project''s URL, e.g. https://abcd.supabase.co. Fixed on a `schema_version`
+            2 destination, whose Postgres login belongs to its project: connect another project from the
+            dashboard instead.'
         bucket:
           type:
           - string
@@ -19747,6 +19751,15 @@ components:
           - string
           - 'null'
           description: Write-only. A service-role key.
+        sample_types:
+          type:
+          - array
+          - 'null'
+          description: Sample series to write to the `terra_samples` table, one row per reading, e.g.
+            `heart_rate`, `position`, `hypnogram`. Needs `schema_version` 2. On PATCH, omitted keeps the
+            current picks and null clears them. GET unified-api/destination-types lists every sample type.
+          items:
+            type: string
       additionalProperties: false
     MongodbDestinationConfig:
       type: object
@@ -20046,6 +20059,25 @@ components:
           type:
           - string
           - 'null'
+        schema_version:
+          type: number
+          enum:
+          - 1
+          - 2
+          description: 'The tables Terra writes, fixed when the destination is created. `2`, which the
+            Supabase connection flow gives a new destination, writes the typed tables a SQL destination
+            on version 2 writes (`terra_sleep`, `terra_activity`, …, `terra_connections`, `terra_samples`)
+            to the project''s `terra` schema, through a Postgres login the flow creates; lab reports still
+            go to Storage. `1` writes one row per payload over the Data API, with a `payload_url` to download
+            it from. The admin API can''t set it: to move a project to version 2, connect it again from
+            the dashboard, backfill the new destination, then delete the old one.'
+        sample_types:
+          type:
+          - array
+          - 'null'
+          description: The picked sample types, or null when none are.
+          items:
+            type: string
       required:
       - project_url
       - bucket
@@ -20053,6 +20085,8 @@ components:
       - provisioned_via
       - organization_name
       - project_name
+      - schema_version
+      - sample_types
     MongodbDestinationConfigView:
       type: object
       properties:
