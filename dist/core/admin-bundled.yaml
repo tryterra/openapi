@@ -1,7 +1,7 @@
 openapi: 3.2.0
 info:
   title: Terra Admin API
-  version: 2026.12.17.3
+  version: 2026.12.17.4
   license:
     name: Apache-2.0
     url: https://github.com/tryterra/openapi/blob/master/LICENSE
@@ -16563,6 +16563,12 @@ components:
             - 'null'
           description: Write-only. The service account's JSON key file.
           additionalProperties: true
+        schema_version:
+          type: number
+          enum:
+            - 1
+            - 2
+          description: 'The documents Terra writes, fixed when the destination is created. `2` (the default for a new destination) writes each entry under `terra/v2/{type}` without its sample lists, and the samples to the entry''s `samples` subcollection in time-ordered chunks that each fit Firestore''s 1 MiB document limit; the entry''s `sample_chunks` lists the chunks'' document ids in time order. `1` writes each entry, samples included, as one document under `terra/2022-03-16/{type}`, which Firestore refuses past 1 MiB, e.g. about 25 minutes of an activity recorded every second. A PATCH can''t change it: to move over, create a version-2 destination for the same database, then delete the old one. The two versions write different collections.'
       additionalProperties: false
     SupabaseDestinationConfig:
       type: object
@@ -16840,10 +16846,17 @@ components:
             - string
             - 'null'
           description: The key file's client_email.
+        schema_version:
+          type: number
+          enum:
+            - 1
+            - 2
+          description: 'The pinned schema version: `1` for a destination created before versions existed.'
       required:
         - database
         - has_service_account_key
         - service_account_email
+        - schema_version
     SupabaseDestinationConfigView:
       type: object
       properties:
