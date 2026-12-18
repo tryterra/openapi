@@ -2,7 +2,7 @@ openapi: 3.2.0
 info:
   title: Terra API Team-Based API
   description: API to manage and retrieve data from team-based fitness tracking devices used in sports training and monitoring.
-  version: 2026.11.26
+  version: 2026.12.18
   license:
     name: Apache-2.0
     url: https://github.com/tryterra/openapi/blob/master/LICENSE
@@ -31,7 +31,7 @@ tags:
     x-displayName: Athletes
   - name: Webhooks
     summary: Webhooks
-    description: Events Terra sends to your webhook URL when a coach or athletes register.
+    description: Events Terra sends to your webhook URL when a coach's tests change at the provider, athletes merge or a coach's keys stop working.
     x-displayName: Webhooks
 paths:
   /auth/generateWidgetSession:
@@ -132,11 +132,13 @@ paths:
       operationId: createCoach
       summary: Create a new coach
       description: |-
-        Registers a coach from their provider, region and provider credentials, and returns the new coach.
+        Connects a coach with the club's provider keys, and returns the new coach.
 
-        - Terra also imports the coach's athletes from the provider, so they appear in `GET /coaches/{coachId}/athletes` and `GET /athletes`.
-        - Only VALD coaches can be created today; any other `provider` returns `404`.
-        - Creating the same VALD coach again makes a second coach, with its own copy of the athletes, rather than returning `409`.
+        - Terra checks the keys with the provider, saves every account they can see and imports its athletes, so they appear in `GET /coaches/{coachId}/athletes` and `GET /athletes`. Terra then polls the provider and sends new tests as `teams.test.*` webhooks.
+        - VALD takes `client_id` and `client_secret`, GymAware its account ID as `client_id` and API token as `client_secret`, and Catapult and Hawkin a `token`. Kinexon and SpartaScience return `404`.
+        - `region` keeps only the accounts in that provider region. A provider with no regions ignores it.
+        - Keys that see no account yet, such as a Catapult account with no activity, still connect; Terra saves the account when it appears, within a day.
+        - Each coach is polled and stored on its own. If two of your coaches have keys that see the same provider account, each one gets that account's tests, with its own `coach_id` and `tenant_id`; `provider_record_id` is the same in both.
       requestBody:
         required: true
         content:
@@ -151,11 +153,20 @@ paths:
               schema:
                 $ref: '#/components/schemas/Coach'
         '400':
-          description: Invalid input, object invalid
+          description: A field is missing or of the wrong type, the provider refused the keys, or the keys see no account in `region`. Each key of `messages` names the field.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationErrors'
+              example:
+                status: error
+                messages:
+                  client_id, client_secret:
+                    - Invalid credentials provided
         '401':
           $ref: '#/components/responses/Unauthorized'
         '404':
-          description: The provider cannot be onboarded yet. The `error` is `Provider not available on version 2022-03-16`.
+          description: The provider cannot be connected yet. The `error` is `Provider not available on version 2022-03-16`.
           content:
             application/json:
               schema:
@@ -163,7 +174,7 @@ paths:
               example:
                 error: Provider not available on version 2022-03-16
         '409':
-          description: You already registered a coach with the same credentials and `token`. The body is that coach. A body without `token` never conflicts.
+          description: You already connected a coach with this `provider` and `client_id`, and the body is that coach. A body with only a `token` never conflicts.
           content:
             application/json:
               schema:
@@ -205,13 +216,78 @@ paths:
           $ref: '#/components/responses/AuthorizationUnavailable'
       tags:
         - Coaches
+    patch:
+      operationId: updateCoachKeys
+      summary: Replace a coach's provider keys
+      description: |-
+        Replaces the club's secret or token, for example after the club rotates its keys at the provider. The provider checks the new keys before they're saved, and saving them resumes polling for a coach waiting for new keys.
+
+        - The provider `client_id` can't change: a different `client_id` is a different club, so connect a new coach instead.
+        - The new keys must see at least one account the coach already syncs. Hawkin names no organisation, so for Hawkin a key from the coach's region is enough.
+      parameters:
+        - name: coachId
+          in: path
+          required: true
+          schema:
+            type: string
+          description: The coach's `coach_id`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                client_id:
+                  type: string
+                  description: Optional; must match the coach's current `client_id`.
+                client_secret:
+                  type: string
+                  description: The new secret, for providers that log in with a client ID and secret.
+                token:
+                  type: string
+                  description: The new token, for providers that log in with a token.
+      responses:
+        '200':
+          description: The keys are saved.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Coach'
+        '400':
+          description: The provider refused the keys, the keys can't see the coach's account, the `client_id` changed, or nothing new was sent. A body that isn't a JSON object gets `{"error":"Request body must be a JSON object"}` instead.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/ValidationErrors'
+                  - $ref: '#/components/schemas/ErrorMessage'
+              example:
+                status: error
+                messages:
+                  client_id, client_secret:
+                    - Invalid credentials provided
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: Coach not found, or Terra has no client for the coach's provider (`Provider not available`).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorMessage'
+              example:
+                error: Coach not found
+        '503':
+          $ref: '#/components/responses/AuthorizationUnavailable'
+      tags:
+        - Coaches
     delete:
       summary: Delete a coach
       operationId: deleteCoach
       description: |-
-        Deletes a coach, the provider token Terra holds for them, and their athletes.
+        Deletes a coach, its athletes and its sync state, and Terra stops polling the provider for it.
 
-        - Terra reads activities and tests from the provider rather than storing them, so they can no longer be fetched through Terra.
+        - The coach's stored tests are kept, and the API can no longer read them. Contact Terra support to have them deleted.
       parameters:
         - name: coachId
           in: path
@@ -277,11 +353,8 @@ paths:
   /coaches/{coachId}/activities:
     get:
       operationId: getActivitiesForCoach
-      description: |-
-        Returns a coach and the activities their athletes recorded between `start_date` and `end_date`.
-
-        - Not available yet: a valid request currently returns `500`.
-      summary: Retrieve all activities recorded by athletes under a specific coach
+      summary: List a coach's stored tracking sessions
+      description: Like `GET /coaches/{coachId}/tests`, narrowed to tracking sessions (`record.kind` `tracking_session`), such as Catapult activities.
       parameters:
         - name: coachId
           in: path
@@ -291,50 +364,46 @@ paths:
           description: The coach's `coach_id`.
         - name: start_date
           in: query
-          required: true
-          description: Start date for the query range (YYYY-MM-DD). Leaving it out returns `500`, not `400`.
+          required: false
+          description: Earliest `recorded_at` to return, as a date (YYYY-MM-DD) or an RFC 3339 time. Open when left out.
           schema:
             type: string
-            format: date
-            example: '2025-01-01'
+            example: '2026-12-01'
         - name: end_date
           in: query
           required: false
-          description: End of the date range, as YYYY-MM-DD. Defaults to one day after `start_date`.
+          description: Return tests recorded before this, as a date (YYYY-MM-DD) or an RFC 3339 time. Open when left out.
           schema:
             type: string
-            format: date
-            example: '2025-01-07'
-        - name: to_destination
+            example: '2026-12-08'
+        - name: cursor
           in: query
           required: false
-          description: Not implemented yet. Whether to send the data to your webhook instead of returning it. When `true`, the response is `202` with a `reference` ID that identifies the later webhook delivery. Defaults to `false`, which returns the data in the response body.
+          description: The `next_cursor` from the previous page.
           schema:
             type: string
-            enum:
-              - 'true'
-              - 'false'
-            default: 'false'
+        - name: limit
+          in: query
+          required: false
+          description: Tests per page. Defaults to 100; more than 1000 returns 1000.
+          schema:
+            type: integer
+            minimum: 1
       responses:
         '200':
-          description: List of activities within the specified time range for all athletes under the coach
+          description: One page of stored tests, oldest recorded first.
           content:
             application/json:
               schema:
-                allOf:
-                  - $ref: '#/components/schemas/CoachDataReturned'
-                  - type: object
-                    properties:
-                      data:
-                        type: array
-                        items:
-                          $ref: '#/components/schemas/TeamActivity'
-        '202':
-          description: Data dispatch accepted. Returned when `to_destination=true`. Data will be sent to your configured webhook.
+                $ref: '#/components/schemas/TeamsTestsResponse'
+        '400':
+          description: A date, `limit` or `cursor` that can't be read. The `error` says which, for example `limit must be a positive number`.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/DataSentToDestination'
+                $ref: '#/components/schemas/ErrorMessage'
+              example:
+                error: Invalid query or cursor
         '401':
           $ref: '#/components/responses/Unauthorized'
         '404':
@@ -345,26 +414,15 @@ paths:
                 $ref: '#/components/schemas/ErrorMessage'
               example:
                 error: Coach not found
-        '500':
-          description: Returned for every request that passes validation, because provider data is not available yet.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorMessage'
-              example:
-                error: Internal server error
         '503':
-          $ref: '#/components/responses/AuthorizationUnavailable'
+          $ref: '#/components/responses/TestsUnavailable'
       tags:
         - Coaches
   /coaches/{coachId}/activities/metrics/schema:
     get:
       operationId: getActivityMetricsSchemaForCoach
-      summary: Retrieve activity metrics schema for a coach
-      description: |-
-        Lists the metrics a coach's activities can carry, with the key, display name and unit of each.
-
-        - Not available yet: a valid request currently returns `500`.
+      summary: Activity metric schema (not available)
+      description: 'Not available: every stored record carries its own metric names and units, as the provider names them.'
       parameters:
         - name: coachId
           in: path
@@ -372,54 +430,15 @@ paths:
           schema:
             type: string
           description: The coach's `coach_id`.
-        - name: to_destination
-          in: query
-          required: false
-          description: Not implemented yet. Whether to send the data to your webhook instead of returning it. When `true`, the response is `202` with a `reference` ID that identifies the later webhook delivery. Defaults to `false`, which returns the data in the response body.
-          schema:
-            type: string
-            enum:
-              - 'true'
-              - 'false'
-            default: 'false'
       responses:
-        '200':
-          description: Schema retrieved successfully.
-          content:
-            application/json:
-              schema:
-                allOf:
-                  - $ref: '#/components/schemas/CoachDataReturned'
-                  - type: object
-                    properties:
-                      data:
-                        type: array
-                        items:
-                          $ref: '#/components/schemas/MetricSchema'
-        '202':
-          description: Data dispatch accepted. Returned when `to_destination=true`. Data will be sent to your configured webhook.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/DataSentToDestination'
         '401':
           $ref: '#/components/responses/Unauthorized'
-        '404':
-          description: Coach not found.
+        '501':
+          description: Not available.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorMessage'
-              example:
-                error: Coach not found
-        '500':
-          description: Returned for every request that passes validation, because provider data is not available yet.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorMessage'
-              example:
-                error: Internal server error
         '503':
           $ref: '#/components/responses/AuthorizationUnavailable'
       tags:
@@ -427,11 +446,13 @@ paths:
   /coaches/{coachId}/tests:
     get:
       operationId: getTestsForCoach
+      summary: List a coach's stored tests
       description: |-
-        Returns a coach and the tests their athletes completed between `start_date` and `end_date`.
+        Returns the tests, sessions and sets Terra has stored for a coach's athletes, oldest recorded first, a page at a time.
 
-        - Not available yet: a valid request currently returns `500`.
-      summary: Retrieve all tests conducted by athletes under a specific coach
+        - Terra polls the provider every 5 to 60 minutes, more often while new data keeps arriving, and stores what changed, so this read never calls the provider.
+        - Each record has the same outer fields for every provider. Its `metrics` keep the provider's own names and units.
+        - A test the provider deleted is not returned. Stored tests follow your retention policy.
       parameters:
         - name: coachId
           in: path
@@ -441,58 +462,46 @@ paths:
           description: The coach's `coach_id`.
         - name: start_date
           in: query
-          required: true
-          description: Start date for the query range (YYYY-MM-DD).
+          required: false
+          description: Earliest `recorded_at` to return, as a date (YYYY-MM-DD) or an RFC 3339 time. Open when left out.
           schema:
             type: string
-            format: date
-            example: '2025-01-01'
+            example: '2026-12-01'
         - name: end_date
           in: query
           required: false
-          description: End of the date range, as YYYY-MM-DD. Defaults to one day after `start_date`.
+          description: Return tests recorded before this, as a date (YYYY-MM-DD) or an RFC 3339 time. Open when left out.
           schema:
             type: string
-            format: date
-            example: '2025-01-07'
-        - name: to_destination
+            example: '2026-12-08'
+        - name: cursor
           in: query
           required: false
-          description: Not implemented yet. Whether to send the data to your webhook instead of returning it. When `true`, the response is `202` with a `reference` ID that identifies the later webhook delivery. Defaults to `false`, which returns the data in the response body.
+          description: The `next_cursor` from the previous page.
           schema:
             type: string
-            enum:
-              - 'true'
-              - 'false'
-            default: 'false'
+        - name: limit
+          in: query
+          required: false
+          description: Tests per page. Defaults to 100; more than 1000 returns 1000.
+          schema:
+            type: integer
+            minimum: 1
       responses:
         '200':
-          description: List of tests within the specified time range for all athletes under the coach
+          description: One page of stored tests, oldest recorded first.
           content:
             application/json:
               schema:
-                allOf:
-                  - $ref: '#/components/schemas/CoachDataReturned'
-                  - type: object
-                    properties:
-                      data:
-                        type: array
-                        items:
-                          $ref: '#/components/schemas/Test'
-        '202':
-          description: Data dispatch accepted. Returned when `to_destination=true`. Data will be sent to your configured webhook.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/DataSentToDestination'
+                $ref: '#/components/schemas/TeamsTestsResponse'
         '400':
-          description: Returned when `start_date` is missing.
+          description: A date, `limit` or `cursor` that can't be read. The `error` says which, for example `limit must be a positive number`.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ErrorMessage'
               example:
-                error: 'Missing required query parameter: start_date'
+                error: Invalid query or cursor
         '401':
           $ref: '#/components/responses/Unauthorized'
         '404':
@@ -503,26 +512,15 @@ paths:
                 $ref: '#/components/schemas/ErrorMessage'
               example:
                 error: Coach not found
-        '500':
-          description: Returned for every request that passes validation, because provider data is not available yet.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorMessage'
-              example:
-                error: Internal server error
         '503':
-          $ref: '#/components/responses/AuthorizationUnavailable'
+          $ref: '#/components/responses/TestsUnavailable'
       tags:
         - Coaches
   /coaches/{coachId}/tests/search:
     post:
       operationId: searchTestsForCoach
-      summary: Search and filter tests for a specific coach
-      description: |-
-        Returns a coach and their athletes' tests between `start_time` and `end_time`, optionally only for the athletes listed in `athlete_ids`.
-
-        - Not available yet: a valid request currently returns `500`.
+      summary: Search a coach's stored tests
+      description: Like `GET /coaches/{coachId}/tests`, narrowed to some of the coach's athletes.
       parameters:
         - name: coachId
           in: path
@@ -530,42 +528,47 @@ paths:
           schema:
             type: string
           description: The coach's `coach_id`.
-        - name: to_destination
-          in: query
-          required: false
-          description: Not implemented yet. Whether to send the data to your webhook instead of returning it. When `true`, the response is `202` with a `reference` ID that identifies the later webhook delivery. Defaults to `false`, which returns the data in the response body.
-          schema:
-            type: string
-            enum:
-              - 'true'
-              - 'false'
-            default: 'false'
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/TestSearchQuery'
+              type: object
+              properties:
+                start_time:
+                  type: string
+                  description: Earliest `recorded_at`, as a date or an RFC 3339 time.
+                end_time:
+                  type: string
+                  description: Return tests recorded before this.
+                athlete_ids:
+                  type: array
+                  description: Terra `athlete_id`s to include, at most 1000. All the coach's athletes when empty.
+                  maxItems: 1000
+                  items:
+                    type: string
+                cursor:
+                  type: string
+                  description: The `next_cursor` from the previous page.
+                limit:
+                  type: integer
+                  minimum: 1
+                  description: Tests per page. Defaults to 100; more than 1000 returns 1000.
       responses:
         '200':
-          description: Filtered list of tests matching the query.
+          description: One page of stored tests, oldest recorded first.
           content:
             application/json:
               schema:
-                allOf:
-                  - $ref: '#/components/schemas/CoachDataReturned'
-                  - type: object
-                    properties:
-                      data:
-                        type: array
-                        items:
-                          $ref: '#/components/schemas/Test'
-        '202':
-          description: Data dispatch accepted. Returned when `to_destination=true`. Data will be sent to your configured webhook.
+                $ref: '#/components/schemas/TeamsTestsResponse'
+        '400':
+          description: The body isn't a JSON object, `athlete_ids` has more than 1000 IDs, or a date, `limit` or `cursor` can't be read.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/DataSentToDestination'
+                $ref: '#/components/schemas/ErrorMessage'
+              example:
+                error: Invalid query or cursor
         '401':
           $ref: '#/components/responses/Unauthorized'
         '404':
@@ -576,16 +579,8 @@ paths:
                 $ref: '#/components/schemas/ErrorMessage'
               example:
                 error: Coach not found
-        '500':
-          description: Returned for every request that passes validation, because provider data is not available yet.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/ErrorMessage'
-              example:
-                error: Internal server error
         '503':
-          $ref: '#/components/responses/AuthorizationUnavailable'
+          $ref: '#/components/responses/TestsUnavailable'
       tags:
         - Coaches
   /athletes:
@@ -749,6 +744,74 @@ paths:
           $ref: '#/components/responses/AuthorizationUnavailable'
       tags:
         - Athletes
+  /athletes/{athleteId}/tests:
+    get:
+      operationId: getTestsForAthlete
+      summary: List an athlete's stored tests
+      description: Like `GET /coaches/{coachId}/tests`, for one athlete.
+      parameters:
+        - name: athleteId
+          in: path
+          required: true
+          schema:
+            type: string
+          description: The athlete's Terra `athlete_id`.
+        - name: start_date
+          in: query
+          required: false
+          description: Earliest `recorded_at` to return, as a date (YYYY-MM-DD) or an RFC 3339 time. Open when left out.
+          schema:
+            type: string
+            example: '2026-12-01'
+        - name: end_date
+          in: query
+          required: false
+          description: Return tests recorded before this, as a date (YYYY-MM-DD) or an RFC 3339 time. Open when left out.
+          schema:
+            type: string
+            example: '2026-12-08'
+        - name: cursor
+          in: query
+          required: false
+          description: The `next_cursor` from the previous page.
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          description: Tests per page. Defaults to 100; more than 1000 returns 1000.
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        '200':
+          description: One page of stored tests, oldest recorded first.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TeamsTestsResponse'
+        '400':
+          description: A date, `limit` or `cursor` that can't be read. The `error` says which, for example `limit must be a positive number`.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorMessage'
+              example:
+                error: Invalid query or cursor
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          description: Athlete not found.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorMessage'
+              example:
+                error: Athlete not found
+        '503':
+          $ref: '#/components/responses/TestsUnavailable'
+      tags:
+        - Coaches
 webhooks:
   coachRegistered:
     post:
@@ -807,6 +870,122 @@ webhooks:
                   last_name: Doe
                   email: jane.doe@example.com
                   active: true
+      responses:
+        '200':
+          description: Webhook processed
+  teams.test.created:
+    post:
+      operationId: teamsTestCreatedWebhook
+      summary: A provider recorded a new test
+      description: Sent when Terra's poll of the provider finds a test, session or set it hasn't sent before. The same record is readable with `GET /coaches/{coachId}/tests`.
+      tags:
+        - Webhooks
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TeamsTestEvent'
+            example:
+              type: teams.test.created
+              provider: VALD
+              coach_id: 7f2d9a4e-1c3b-4f6a-9d8e-2b5c7a1f4e90
+              tenant_id: 3c8e1f0a-5b7d-4e2f-9a6c-1d4b8e7f2a35
+              athlete:
+                athlete_id: b91c4d2f-7e5a-4c1b-8f3d-6a2e9c4b7d15
+                reference_id: team-42-athlete-118
+                provider_athlete_id: vald-athlete-118
+              record:
+                provider_record_id: vald-test-9001
+                provider_athlete_id: vald-athlete-118
+                kind: force_plate_test
+                test_type: CMJ
+                recorded_at: '2026-12-04T10:02:00Z'
+                modified_at: '2026-12-04T10:05:12Z'
+                metrics:
+                  - name: JUMP_HEIGHT
+                    value: 38.2
+                    unit: cm
+      responses:
+        '200':
+          description: Webhook processed
+  teams.test.updated:
+    post:
+      operationId: teamsTestUpdatedWebhook
+      summary: A provider changed a test Terra already sent
+      description: Sent when a record Terra already sent changes at the provider, for example after the coach edits it. The body has the whole new record.
+      tags:
+        - Webhooks
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TeamsTestEvent'
+      responses:
+        '200':
+          description: Webhook processed
+  teams.test.deleted:
+    post:
+      operationId: teamsTestDeletedWebhook
+      summary: A provider deleted a test Terra already sent
+      description: Sent when a record Terra already sent is deleted or archived at the provider. Reads no longer return it.
+      tags:
+        - Webhooks
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TeamsTestEvent'
+      responses:
+        '200':
+          description: Webhook processed
+  teams.athlete.merged:
+    post:
+      operationId: teamsAthleteMergedWebhook
+      summary: A provider merged two athletes
+      description: Sent when the provider merges an athlete into another, found by Terra's daily check of the coach's athletes.
+      tags:
+        - Webhooks
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TeamsAthleteMergedEvent'
+            example:
+              type: teams.athlete.merged
+              provider: VALD
+              coach_id: 7f2d9a4e-1c3b-4f6a-9d8e-2b5c7a1f4e90
+              athlete:
+                athlete_id: b91c4d2f-7e5a-4c1b-8f3d-6a2e9c4b7d15
+                reference_id: team-42-athlete-118
+                provider_athlete_id: vald-athlete-118
+              merged_into:
+                athlete_id: e4a7c2d9-3f1b-4a8e-b6d5-9c2f7e1a4b63
+                reference_id: null
+                provider_athlete_id: vald-athlete-240
+      responses:
+        '200':
+          description: Webhook processed
+  teams.coach.needs_new_keys:
+    post:
+      operationId: teamsCoachNeedsNewKeysWebhook
+      summary: A coach's provider keys stopped working
+      description: Sent when the provider refuses the coach's keys. Terra stops polling the coach until new keys are saved with `PATCH /coaches/{coachId}`.
+      tags:
+        - Webhooks
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TeamsCoachNeedsNewKeysEvent'
+            example:
+              type: teams.coach.needs_new_keys
+              provider: CATAPULT
+              coach_id: 7f2d9a4e-1c3b-4f6a-9d8e-2b5c7a1f4e90
       responses:
         '200':
           description: Webhook processed
@@ -895,6 +1074,23 @@ components:
         application/problem+json:
           schema:
             $ref: '#/components/schemas/Problem'
+    TestsUnavailable:
+      description: Retry later. The stored tests can't be read right now (`application/json`), or the credential or product access couldn't be checked (`application/problem+json`, code `authorization_unavailable`).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorMessage'
+          example:
+            error: Tests are unavailable
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+          example:
+            type: about:blank
+            title: service unavailable
+            instance: /coaches/7f2d9a4e-1c3b-4f6a-9d8e-2b5c7a1f4e90/tests
+            detail: Authorization is temporarily unavailable.
+            code: authorization_unavailable
   schemas:
     Problem:
       type: object
@@ -927,6 +1123,163 @@ components:
         - type
         - title
         - instance
+    TeamsTestsResponse:
+      type: object
+      required:
+        - data
+        - next_cursor
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/TeamsTest'
+        next_cursor:
+          type:
+            - string
+            - 'null'
+          description: Pass back as `cursor` for the next page; `null` on the last page.
+    TeamsTest:
+      type: object
+      description: One stored test, session or set. The same shape as the `teams.test.*` webhook body without its `type`.
+      properties:
+        provider:
+          type: string
+          example: VALD
+        coach_id:
+          type: string
+        tenant_id:
+          type: string
+          description: Terra's ID for the account at the provider the record came from.
+        athlete:
+          $ref: '#/components/schemas/TeamsEventAthlete'
+        record:
+          $ref: '#/components/schemas/TeamsTestRecord'
+    TeamsEventAthlete:
+      type: object
+      description: An athlete named three ways.
+      properties:
+        athlete_id:
+          type: string
+          description: Terra's ID for the athlete. It never changes.
+        reference_id:
+          type:
+            - string
+            - 'null'
+          description: Your own ID for the athlete, if you set one.
+        provider_athlete_id:
+          type: string
+          description: The provider's ID, for reference.
+    TeamsTestEvent:
+      description: The body of `teams.test.created`, `teams.test.updated` and `teams.test.deleted`. A deleted record keeps its IDs, and its `metrics` are empty.
+      allOf:
+        - type: object
+          required:
+            - type
+          properties:
+            type:
+              type: string
+              enum:
+                - teams.test.created
+                - teams.test.updated
+                - teams.test.deleted
+        - $ref: '#/components/schemas/TeamsTest'
+    TeamsAthleteMergedEvent:
+      type: object
+      description: The body of `teams.athlete.merged`. Both athlete IDs keep working, and new tests arrive under `merged_into`.
+      properties:
+        type:
+          type: string
+          enum:
+            - teams.athlete.merged
+        provider:
+          type: string
+          example: VALD
+        coach_id:
+          type: string
+        athlete:
+          $ref: '#/components/schemas/TeamsEventAthlete'
+        merged_into:
+          $ref: '#/components/schemas/TeamsEventAthlete'
+    TeamsCoachNeedsNewKeysEvent:
+      type: object
+      description: The body of `teams.coach.needs_new_keys`. Terra stops polling the coach until new keys are saved with `PATCH /coaches/{coachId}`.
+      properties:
+        type:
+          type: string
+          enum:
+            - teams.coach.needs_new_keys
+        provider:
+          type: string
+          example: CATAPULT
+        coach_id:
+          type: string
+    ValidationErrors:
+      type: object
+      description: The body of a refused field. Each key of `messages` names one or more fields, and lists what is wrong with them.
+      required:
+        - status
+        - messages
+      properties:
+        status:
+          type: string
+          example: error
+        messages:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              type: string
+    TeamsTestRecord:
+      type: object
+      properties:
+        provider_record_id:
+          type: string
+        provider_athlete_id:
+          type: string
+        kind:
+          type: string
+          enum:
+            - force_plate_test
+            - strength_test
+            - tracking_session
+            - velocity_set
+        test_type:
+          type: string
+          example: CMJ
+        recorded_at:
+          type: string
+          format: date-time
+          description: When the test was taken. Left out when the provider gives no time, such as on some deleted tests.
+        modified_at:
+          type: string
+          format: date-time
+          description: When the provider last changed the test. Left out when the provider gives none.
+        metrics:
+          type: array
+          items:
+            $ref: '#/components/schemas/TeamsMetric'
+    TeamsMetric:
+      type: object
+      description: One measured value, named and unit-labelled as the provider names it.
+      properties:
+        name:
+          type: string
+          example: JUMP_HEIGHT
+        value:
+          type: number
+          example: 38.2
+        unit:
+          type: string
+          example: cm
+        limb:
+          type: string
+          description: Set when the provider measures per side.
+        rep:
+          type: integer
+          description: Set when the provider measures per repetition.
+        repeat:
+          type: integer
+          description: Numbers several values inside one rep.
     ErrorMessage:
       type: object
       description: The error body teams operations return.
@@ -937,54 +1290,6 @@ components:
           example: Coach not found
       required:
         - error
-    DataSentToDestination:
-      type: object
-      description: Returned when `to_destination=true`. Confirms that data retrieval has been queued and will be delivered to your webhook.
-      properties:
-        coach:
-          $ref: '#/components/schemas/Coach'
-        reference:
-          type: string
-          format: uuid
-          description: Unique reference ID for this dispatch. Can be used to correlate the subsequent webhook delivery.
-          example: a1b2c3d4-e5f6-7890-abcd-ef1234567890
-        message:
-          type: string
-          description: Human-readable confirmation message.
-          example: Data dispatched to destination
-        type:
-          type: string
-          description: The type of data being dispatched.
-          enum:
-            - test.dispatched
-            - activity.dispatched
-            - activity.metric.dispatched
-          example: activity.dispatched
-    TestSearchQuery:
-      type: object
-      description: Query body for filtering tests.
-      required:
-        - start_time
-        - end_time
-      properties:
-        start_time:
-          type: string
-          format: date
-          description: Start date for the query range (YYYY-MM-DD).
-          example: '2025-01-01'
-        end_time:
-          type: string
-          format: date
-          description: End date for the query range (YYYY-MM-DD).
-          example: '2025-01-07'
-        athlete_ids:
-          type: array
-          description: Optional list of athlete IDs to filter results. If omitted, returns tests for all athletes. Not applied yet, so every athlete's tests are returned.
-          items:
-            type: string
-          example:
-            - athlete-abc-123
-            - athlete-def-456
     WidgetSessionParams:
       type: object
       properties:
@@ -1021,15 +1326,15 @@ components:
           readOnly: true
         client_id:
           type: string
-          description: Public identifier for the coach.
+          description: 'The provider key ID: VALD''s client ID or GymAware''s account ID.'
           writeOnly: true
         client_secret:
           type: string
-          description: Secret key or token for authentication.
+          description: 'The provider secret: VALD''s client secret or GymAware''s API token.'
           writeOnly: true
         token:
           type: string
-          description: API key or token for the coach object
+          description: 'The provider token: Catapult''s API token or Hawkin''s integration key.'
           writeOnly: true
     CoachRecord:
       type: object
