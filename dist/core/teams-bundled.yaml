@@ -2,7 +2,7 @@ openapi: 3.2.0
 info:
   title: Terra API Team-Based API
   description: API to manage and retrieve data from team-based fitness tracking devices used in sports training and monitoring.
-  version: 2026.12.18.2
+  version: 2026.12.18.3
   license:
     name: Apache-2.0
     url: https://github.com/tryterra/openapi/blob/master/LICENSE
@@ -135,7 +135,7 @@ paths:
         Connects a coach with the club's provider keys, and returns the new coach.
 
         - Terra checks the keys with the provider, saves every account they can see and imports its athletes, so they appear in `GET /coaches/{coachId}/athletes` and `GET /athletes`. Terra then polls the provider and sends new tests as `teams.test.*` webhooks.
-        - VALD takes `client_id` and `client_secret`, GymAware its account ID as `client_id` and API token as `client_secret`, Output Sports the organisation owner's email as `client_id` and password as `client_secret`, and Catapult and Hawkin a `token`. Kinexon and SpartaScience return `404`.
+        - VALD takes `client_id` and `client_secret`, GymAware its account ID as `client_id` and API token as `client_secret`, Output Sports the organisation owner's email as `client_id` and password as `client_secret`, and Catapult and Hawkin a `token`. Any other provider returns `404`.
         - `region` keeps only the accounts in that provider region. A provider with no regions ignores it.
         - Keys that see no account yet, such as a Catapult account with no activity, still connect; Terra saves the account when it appears, within a day.
         - Each coach is polled and stored on its own. If two of your coaches have keys that see the same provider account, each one gets that account's tests, with its own `coach_id` and `tenant_id`; `provider_record_id` is the same in both.
