@@ -2,7 +2,7 @@ openapi: 3.2.0
 info:
   title: Terra API Team-Based API
   description: API to manage and retrieve data from team-based fitness tracking devices used in sports training and monitoring.
-  version: 2026.12.18.1
+  version: 2026.12.18.2
   license:
     name: Apache-2.0
     url: https://github.com/tryterra/openapi/blob/master/LICENSE
@@ -422,7 +422,7 @@ paths:
     get:
       operationId: getActivityMetricsSchemaForCoach
       summary: Activity metric schema (not available)
-      description: 'Not available: every stored record carries its own metric names and units, as the provider names them.'
+      description: Not available. Terra's metric names, their SI units and each provider's mapping are listed at https://docs.tryterra.co/teams-api/metrics-and-units, and every metric carries the provider's own name and unit beside Terra's.
       parameters:
         - name: coachId
           in: path
@@ -451,7 +451,7 @@ paths:
         Returns the tests, sessions and sets Terra has stored for a coach's athletes, oldest recorded first, a page at a time.
 
         - Terra polls the provider every 5 to 60 minutes, more often while new data keeps arriving, and stores what changed, so this read never calls the provider.
-        - Each record has the same outer fields for every provider. Its `metrics` keep the provider's own names and units.
+        - Each record has the same outer fields for every provider. A metric whose meaning Terra knows has a Terra name and an SI value; every metric also carries the provider's own name, value and unit.
         - A test the provider deleted is not returned. Stored tests follow your retention policy.
       parameters:
         - name: coachId
@@ -888,6 +888,7 @@ webhooks:
               $ref: '#/components/schemas/TeamsTestEvent'
             example:
               type: teams.test.created
+              test_id: 26d321c0-98f8-5d77-8c6f-1c0447569be9
               provider: VALD
               coach_id: 7f2d9a4e-1c3b-4f6a-9d8e-2b5c7a1f4e90
               tenant_id: 3c8e1f0a-5b7d-4e2f-9a6c-1d4b8e7f2a35
@@ -899,13 +900,18 @@ webhooks:
                 provider_record_id: vald-test-9001
                 provider_athlete_id: vald-athlete-118
                 kind: force_plate_test
-                test_type: CMJ
+                test_type: countermovement_jump
+                provider_test_type: CMJ
                 recorded_at: '2026-12-04T10:02:00Z'
                 modified_at: '2026-12-04T10:05:12Z'
                 metrics:
-                  - name: JUMP_HEIGHT
-                    value: 38.2
-                    unit: cm
+                  - name: jump_height
+                    value: 0.382
+                    unit: m
+                    provider_name: JUMP_HEIGHT
+                    provider_value: 38.2
+                    provider_unit: cm
+                    rep: 1
       responses:
         '200':
           description: Webhook processed
@@ -1144,6 +1150,11 @@ components:
       type: object
       description: One stored test, session or set. The same shape as the `teams.test.*` webhook body without its `type`.
       properties:
+        test_id:
+          type: string
+          format: uuid
+          description: Terra's ID for this coach's copy of the record. It is the same on every update, resend and read, so use it as your key. Two coaches who can see the same provider record get different test IDs.
+          example: 26d321c0-98f8-5d77-8c6f-1c0447569be9
         provider:
           type: string
           example: VALD
@@ -1248,7 +1259,19 @@ components:
             - exercise_measurement
         test_type:
           type: string
+          description: A Terra test type (countermovement_jump, squat_jump, drop_jump, isometric_mid_thigh_pull and others) when Terra knows the provider's test type; otherwise the provider's own. The full list and each provider's mapping are at https://docs.tryterra.co/teams-api/metrics-and-units.
+          example: countermovement_jump
+        provider_test_type:
+          type: string
+          description: The provider's own test type, always.
           example: CMJ
+        tags:
+          type: array
+          items:
+            type: string
+          description: The provider's own labels for the test, as sent and in order (Hawkin's test tags, which each team writes, such as a side or a testing condition). Terra reads no side or test type from them, so for a Hawkin test with tags, `limb` and `test_type` say nothing about legs or variants. At most 50 tags of up to 255 characters each; Terra cuts anything longer. Left out when there are none.
+          example:
+            - SL Left
         recorded_at:
           type: string
           format: date-time
@@ -1263,20 +1286,40 @@ components:
             $ref: '#/components/schemas/TeamsMetric'
     TeamsMetric:
       type: object
-      description: One measured value, named and unit-labelled as the provider names it.
+      description: 'One measured value. When Terra knows what the provider''s metric means, name is a Terra name and value is converted to that name''s SI unit (lengths in m, times in s). Otherwise name, value and unit are the provider''s own, and a provider name that is also a Terra name is prefixed provider: so it can''t pass for one. provider_name, provider_value and provider_unit are always the provider''s own, before any conversion. The Terra names, their units and each provider''s mapping are at https://docs.tryterra.co/teams-api/metrics-and-units.'
       properties:
         name:
           type: string
-          example: JUMP_HEIGHT
+          description: A Terra name such as jump_height when mapped; otherwise the provider's name.
+          example: jump_height
         value:
           type: number
-          example: 38.2
+          description: The value in unit.
+          example: 0.382
         unit:
           type: string
+          description: The Terra name's SI unit when mapped; otherwise the provider's unit, left out when it gives none.
+          example: m
+        provider_name:
+          type: string
+          description: The provider's own metric name.
+          example: JUMP_HEIGHT
+        provider_value:
+          type: number
+          description: The provider's value before conversion (VALD ForceDecks as VALD Hub shows it).
+          example: 38.2
+        provider_unit:
+          type: string
+          description: The provider's unit for provider_value, left out when it has none.
           example: cm
+        provider_limb:
+          type: string
+          description: The provider's own side or variant label, left out when it has none.
+          example: Left
         limb:
           type: string
-          description: Set when the provider measures per side.
+          description: 'The side the value is for, an open list: `left`, `right` or `asymmetry` (the difference between sides), left out when it covers both sides, otherwise the provider''s own label as sent.'
+          example: left
         rep:
           type: integer
           description: Set when the provider measures per repetition.
