@@ -2,7 +2,7 @@ openapi: 3.2.0
 info:
   title: Terra API Team-Based API
   description: API to manage and retrieve data from team-based fitness tracking devices used in sports training and monitoring.
-  version: 2026.12.18
+  version: 2026.12.18.1
   license:
     name: Apache-2.0
     url: https://github.com/tryterra/openapi/blob/master/LICENSE
@@ -135,7 +135,7 @@ paths:
         Connects a coach with the club's provider keys, and returns the new coach.
 
         - Terra checks the keys with the provider, saves every account they can see and imports its athletes, so they appear in `GET /coaches/{coachId}/athletes` and `GET /athletes`. Terra then polls the provider and sends new tests as `teams.test.*` webhooks.
-        - VALD takes `client_id` and `client_secret`, GymAware its account ID as `client_id` and API token as `client_secret`, and Catapult and Hawkin a `token`. Kinexon and SpartaScience return `404`.
+        - VALD takes `client_id` and `client_secret`, GymAware its account ID as `client_id` and API token as `client_secret`, Output Sports the organisation owner's email as `client_id` and password as `client_secret`, and Catapult and Hawkin a `token`. Kinexon and SpartaScience return `404`.
         - `region` keeps only the accounts in that provider region. A provider with no regions ignores it.
         - Keys that see no account yet, such as a Catapult account with no activity, still connect; Terra saves the account when it appears, within a day.
         - Each coach is polled and stored on its own. If two of your coaches have keys that see the same provider account, each one gets that account's tests, with its own `coach_id` and `tenant_id`; `provider_record_id` is the same in both.
@@ -223,7 +223,7 @@ paths:
         Replaces the club's secret or token, for example after the club rotates its keys at the provider. The provider checks the new keys before they're saved, and saving them resumes polling for a coach waiting for new keys.
 
         - The provider `client_id` can't change: a different `client_id` is a different club, so connect a new coach instead.
-        - The new keys must see at least one account the coach already syncs. Hawkin names no organisation, so for Hawkin a key from the coach's region is enough.
+        - The new keys must see at least one account the coach already syncs. Hawkin names no organisation, so for Hawkin the new keys must see one of the coach's athletes instead. For Output Sports the organisation email is the `client_id`, which can't change, so a new password for that login is enough.
       parameters:
         - name: coachId
           in: path
@@ -929,7 +929,9 @@ webhooks:
     post:
       operationId: teamsTestDeletedWebhook
       summary: A provider deleted a test Terra already sent
-      description: Sent when a record Terra already sent is deleted or archived at the provider. Reads no longer return it.
+      description: |-
+        Sent when a record Terra already sent is deleted or archived at the provider. Reads no longer return it.
+        Output Sports doesn't report deletions, so a measurement deleted in Output is never sent as this event and stays in reads and destinations.
       tags:
         - Webhooks
       requestBody:
@@ -1243,6 +1245,7 @@ components:
             - strength_test
             - tracking_session
             - velocity_set
+            - exercise_measurement
         test_type:
           type: string
           example: CMJ
@@ -1326,11 +1329,11 @@ components:
           readOnly: true
         client_id:
           type: string
-          description: 'The provider key ID: VALD''s client ID or GymAware''s account ID.'
+          description: 'The provider key ID: VALD''s client ID, GymAware''s account ID or the Output Sports organisation email.'
           writeOnly: true
         client_secret:
           type: string
-          description: 'The provider secret: VALD''s client secret or GymAware''s API token.'
+          description: 'The provider secret: VALD''s client secret, GymAware''s API token or the Output Sports password.'
           writeOnly: true
         token:
           type: string
