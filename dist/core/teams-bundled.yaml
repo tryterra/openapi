@@ -2,7 +2,7 @@ openapi: 3.2.0
 info:
   title: Terra API Team-Based API
   description: API to manage and retrieve data from team-based fitness tracking devices used in sports training and monitoring.
-  version: 2026.12.18.3
+  version: 2026.12.21
   license:
     name: Apache-2.0
     url: https://github.com/tryterra/openapi/blob/master/LICENSE
@@ -1251,12 +1251,8 @@ components:
           type: string
         kind:
           type: string
-          enum:
-            - force_plate_test
-            - strength_test
-            - tracking_session
-            - velocity_set
-            - exercise_measurement
+          description: 'What the record is, an open list: force_plate_test, strength_test, tracking_session, velocity_set or exercise_measurement today. A new provider can add a value, so handle one you don''t know.'
+          example: force_plate_test
         test_type:
           type: string
           description: A Terra test type (countermovement_jump, squat_jump, drop_jump, isometric_mid_thigh_pull and others) when Terra knows the provider's test type; otherwise the provider's own. The full list and each provider's mapping are at https://docs.tryterra.co/teams-api/metrics-and-units.
