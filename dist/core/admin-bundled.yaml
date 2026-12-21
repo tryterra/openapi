@@ -1,7 +1,7 @@
 openapi: 3.2.0
 info:
   title: Terra Admin API
-  version: 2026.12.17.4
+  version: 2026.12.21
   license:
     name: Apache-2.0
     url: https://github.com/tryterra/openapi/blob/master/LICENSE
@@ -3398,11 +3398,12 @@ paths:
 
         - The first pages seed `terra_connections` with every connection the environment has, oldest first, so the rows that follow have users to join to. An active connection is seeded `active`, an inactive one `deauth`. Terra doesn't store whether a connection is failing, so a failing one is seeded `active` and becomes `error` at its next daily `connection_error`. `seeded` counts them.
         - The next pages send the environment's past data events (sleep, activity, body, daily, nutrition, menstruation) in the window, oldest first. `sent` counts them. A page whose connections run out fills the rest of its `limit` with events.
+        - The last pages send the environment's stored Teams tests recorded in the window, as `teams.test.created`, to this destination only. They run when the destination takes `teams.test.created` and the environment has Teams. `sent` counts them. Each coach's athlete merges are sent again after its tests, so rows already held under a merged athlete move too; `sent` doesn't count them. A destination that takes only Teams tests skips the first two phases.
         - Page through: send each response's `next_cursor` until `has_more` is false. A page answers once everything in it is queued.
         - Every write is an upsert, and an older event never replaces a newer row, so a page sent twice changes nothing.
         - Only stored payloads can be sent; one retention has deleted counts as `expired`.
         - A destination that is not SQL or Supabase is a 400. One on `schema_version` 1, or inactive, is a 422: on version 1 each sent entry would add a second `payload_url` row. To move a version-1 SQL destination over, create a version-2 destination for the same database and backfill that one; for Supabase, connect the project again from the dashboard, which adds a version-2 destination.
-        - The environment needs the Unified API (403 without it). A 500 or 503 returns no cursor: send the same request again.
+        - The Unified API phases need the Unified API and the Teams phase needs Teams. A phase whose product the environment lacks is left out; with neither, the answer is 403. A 500 or 503 returns no cursor: send the same request again.
         - A `?dry_run=true` preview reads the page and queues nothing.
       security:
         - adminToken:

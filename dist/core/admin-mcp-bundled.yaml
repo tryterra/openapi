@@ -1,7 +1,7 @@
 openapi: 3.2.0
 info:
   title: Terra Admin API
-  version: 2026.12.17.4
+  version: 2026.12.21
   license:
     name: Apache-2.0
     url: https://github.com/tryterra/openapi/blob/master/LICENSE
@@ -3897,8 +3897,8 @@ paths:
       x-terra-confirmation-reason: Writes connections and past data into the customer's own database,
         up to 200 a call.
       x-terra-help: Seed a schema_version 2 SQL or Supabase destination's terra_connections, then send
-        it past data events, one page per call. Repeat with cursor until has_more is false. Use dry_run
-        to count first.
+        it past data events and Teams tests, one page per call. Repeat with cursor until has_more is false.
+        Use dry_run to count first.
       tags:
       - destinations
       summary: Backfill a schema_version 2 SQL or Supabase destination
@@ -3915,6 +3915,12 @@ paths:
         menstruation) in the window, oldest first. `sent` counts them. A page whose connections run out
         fills the rest of its `limit` with events.
 
+        - The last pages send the environment''s stored Teams tests recorded in the window, as `teams.test.created`,
+        to this destination only. They run when the destination takes `teams.test.created` and the environment
+        has Teams. `sent` counts them. Each coach''s athlete merges are sent again after its tests, so
+        rows already held under a merged athlete move too; `sent` doesn''t count them. A destination that
+        takes only Teams tests skips the first two phases.
+
         - Page through: send each response''s `next_cursor` until `has_more` is false. A page answers
         once everything in it is queued.
 
@@ -3928,8 +3934,9 @@ paths:
         SQL destination over, create a version-2 destination for the same database and backfill that one;
         for Supabase, connect the project again from the dashboard, which adds a version-2 destination.
 
-        - The environment needs the Unified API (403 without it). A 500 or 503 returns no cursor: send
-        the same request again.
+        - The Unified API phases need the Unified API and the Teams phase needs Teams. A phase whose product
+        the environment lacks is left out; with neither, the answer is 403. A 500 or 503 returns no cursor:
+        send the same request again.
 
         - A `?dry_run=true` preview reads the page and queues nothing.'
       security:
