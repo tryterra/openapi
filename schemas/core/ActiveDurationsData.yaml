@@ -48,6 +48,13 @@ properties:
       - 3
     minimum: 0
     description: Maximum number of continuous periods spent in an inactive state during the workout.
+  paused_interval_samples:
+    anyOf:
+      - type: array
+        items:
+          $ref: PausedIntervalSample.yaml
+      - type: "null"
+    description: "The stretches of the workout during which recording was paused, whether the user paused it or the device paused it automatically, in time order and never overlapping. Paused time is left out of activity_seconds and of each lap's active_duration_seconds. Empty when the workout was never paused or the provider does not report pauses. Activities only: always empty or null on a daily."
   rest_seconds:
     anyOf:
       - type: number

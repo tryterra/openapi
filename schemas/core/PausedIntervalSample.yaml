@@ -1,0 +1,17 @@
+$schema: https://json-schema.org/draft/2020-12/schema
+type: object
+properties:
+  start_time:
+    anyOf:
+      - type: string
+      - type: "null"
+    examples:
+      - 2022-11-23T09:12:30.000000+02:00
+    description: The time the workout was paused, in ISO8601 format with microsecond precision. TimeZone info will be provided whenever possible. If absent, the time corresponds to the user's local time.
+  end_time:
+    anyOf:
+      - type: string
+      - type: "null"
+    examples:
+      - 2022-11-23T09:14:00.000000+02:00
+    description: The time the workout resumed, in ISO8601 format with microsecond precision. A workout that ended while paused has its pause end at the workout's end time. TimeZone info will be provided whenever possible. If absent, the time corresponds to the user's local time.
