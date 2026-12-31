@@ -1,7 +1,7 @@
 openapi: 3.2.0
 info:
   title: Terra Admin API
-  version: 2026.12.21
+  version: 2026.12.31
   license:
     name: Apache-2.0
     url: https://github.com/tryterra/openapi/blob/master/LICENSE
@@ -16387,10 +16387,10 @@ components:
       properties:
         client_id:
           type: string
-          description: Terra's Service Principal. Assign it the role below on your container, then send this as client_id.
+          description: Terra's app. First create its Service Principal in the Microsoft Entra tenant that owns your storage account (with the Azure CLI, `az ad sp create` given this client_id as the app's id, or an administrator's consent to the app), then assign that Service Principal the role below on your container, and send this as client_id.
         tenant_id:
           type: string
-          description: The Microsoft Entra tenant Terra's Service Principal belongs to.
+          description: 'The Microsoft Entra tenant Terra''s app is registered in. It is not yours: Terra finds your tenant from your storage account.'
         role:
           type: string
           description: The Azure role to assign on the container.
